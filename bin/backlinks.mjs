@@ -1,0 +1,452 @@
+#!/usr/bin/env node
+/**
+ * Open Backlink Kit — Universal Multi-Brand White-Hat Backlink CLI
+ * Maintained by BuyerNova (https://buyernova.com/tools) | MIT License
+ *
+ * Commands:
+ *   backlinks sync
+ *   backlinks brands
+ *   backlinks find --brand <slug> [--min-dr 60] [--free-only] [--dofollow] [--type a,b] [--category a,b] [--query kw] [--limit 15] [--json]
+ *   backlinks verify <url1> [url2 ...]
+ *   backlinks track --brand <slug> --url <url> --status <ready|submitted|published|skipped> [--name "..."] [--dr 80] [--type github] [--target "..."] [--anchor "..."] [--note "..."]
+ *   backlinks status [--brand <slug>]
+ *   backlinks sync-prs --brand <slug>
+ *   backlinks audit-live --brand <slug>
+ *   backlinks import-csv --brand <slug> <file.csv> [--min-dr 50]
+ *   backlinks card --brand <slug> [--limit 3] [--min-dr 60]
+ *   backlinks handoff --brand <slug>
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  auditAnchorProfile,
+  filterDestinations,
+  mergeDestinationPools,
+  parseCompetitorCsv,
+  summarizeTracker,
+  upsertTrackerRecord,
+} from '../src/lib.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+const STATE_DIR = process.env.BACKLINKS_STATE_DIR || path.join(ROOT_DIR, 'state');
+const SOURCES_DIR = process.env.BACKLINKS_SOURCES_DIR || path.join(ROOT_DIR, 'sources');
+const CACHE_PATH = path.join(STATE_DIR, 'destinations.json');
+const SOURCE_URL = 'https://raw.githubusercontent.com/alvinunreal/awesome-submitlist/main/data/destinations.json';
+
+function resolveBrandsPath() {
+  if (process.env.BACKLINKS_BRANDS_FILE) return process.env.BACKLINKS_BRANDS_FILE;
+  const userPath = path.join(ROOT_DIR, 'brands.json');
+  if (fs.existsSync(userPath)) return userPath;
+  return path.join(ROOT_DIR, 'brands.example.json');
+}
+
+function ensureStateDir() {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+}
+
+function loadBrands() {
+  const p = resolveBrandsPath();
+  if (!fs.existsSync(p)) return {};
+  return JSON.parse(fs.readFileSync(p, 'utf8')).brands || {};
+}
+
+function trackerPath(brand) {
+  return path.join(STATE_DIR, `tracker-${brand}.json`);
+}
+
+function loadTracker(brand) {
+  const p = trackerPath(brand);
+  if (!fs.existsSync(p)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8')).records || [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTracker(brand, records) {
+  ensureStateDir();
+  const payload = {
+    brand,
+    updated_at: new Date().toISOString(),
+    count: records.length,
+    records,
+  };
+  fs.writeFileSync(trackerPath(brand), JSON.stringify(payload, null, 2) + '\n', 'utf8');
+}
+
+function loadBrandSources(brand) {
+  const p = path.join(SOURCES_DIR, `${brand}.json`);
+  if (!fs.existsSync(p)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8')).destinations || [];
+  } catch {
+    return [];
+  }
+}
+
+function loadPublicDestinations() {
+  if (!fs.existsSync(CACHE_PATH)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(CACHE_PATH, 'utf8')).destinations || [];
+  } catch {
+    return [];
+  }
+}
+
+function parseFlags(argv) {
+  const flags = {};
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+      } else {
+        const next = argv[i + 1];
+        if (next && !next.startsWith('--')) {
+          flags[a.slice(2)] = next;
+          i++;
+        } else {
+          flags[a.slice(2)] = true;
+        }
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { flags, positional };
+}
+
+async function cmdSync() {
+  ensureStateDir();
+  const res = await fetch(SOURCE_URL, { headers: { 'User-Agent': 'open-backlink-kit/1.0' } });
+  if (!res.ok) throw new Error(`Failed to fetch destinations.json: HTTP ${res.status}`);
+  const data = await res.json();
+  const count = Array.isArray(data.destinations) ? data.destinations.length : 0;
+  fs.writeFileSync(CACHE_PATH, JSON.stringify(data), 'utf8');
+  console.log(`[OK] Synced ${count} public destinations (source synced_on=${data.synced_on || 'unknown'}) -> ${CACHE_PATH}`);
+}
+
+function cmdBrands() {
+  const brands = loadBrands();
+  console.log(`Configured brands (${resolveBrandsPath()}):`);
+  for (const [slug, b] of Object.entries(brands)) {
+    const tracked = loadTracker(slug);
+    const s = summarizeTracker(tracked, b.rd_milestone_target || 50);
+    const customCount = loadBrandSources(slug).length;
+    console.log(
+      `  - ${slug.padEnd(16)} | ${b.name} (${b.domain}) | publicPool=${b.use_public_pool !== false} | brandPool=${customCount} | tracked=${s.total} | publishedRD=${s.publishedReferringDomains}/${s.rdTarget}`,
+    );
+  }
+}
+
+function getMergedPoolForBrand(brand, brandProfile) {
+  const brandPool = brand ? loadBrandSources(brand) : [];
+  const usePublic = brandProfile ? brandProfile.use_public_pool !== false : true;
+  const publicPool = usePublic ? loadPublicDestinations() : [];
+  if (usePublic && !publicPool.length && !brandPool.length) {
+    throw new Error('Local destination cache not found. Run: node bin/backlinks.mjs sync');
+  }
+  return mergeDestinationPools(brandPool, publicPool, usePublic);
+}
+
+function cmdFind(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  if (brand && !brands[brand]) {
+    throw new Error(`Unknown brand "${brand}". Available: ${Object.keys(brands).join(', ')}`);
+  }
+  const brandProfile = brand ? brands[brand] : null;
+  const trackedRecords = brand ? loadTracker(brand) : [];
+  const destinations = getMergedPoolForBrand(brand, brandProfile);
+
+  const results = filterDestinations(destinations, {
+    brandProfile,
+    trackedRecords,
+    minDr: flags['min-dr'] !== undefined ? Number(flags['min-dr']) : 50,
+    freeOnly: flags['free-only'] === true || flags['free-only'] === 'true' || flags['free-only'] === undefined,
+    dofollowOnly: flags.dofollow === true || flags.dofollow === 'true',
+    types: flags.type ? String(flags.type).split(',').map((s) => s.trim()).filter(Boolean) : [],
+    categories: flags.category ? String(flags.category).split(',').map((s) => s.trim()).filter(Boolean) : [],
+    query: flags.query || '',
+    includeTracked: flags['include-tracked'] === true,
+    limit: flags.limit ? Number(flags.limit) : 15,
+  });
+
+  if (flags.json) {
+    console.log(JSON.stringify(results, null, 2));
+    return;
+  }
+
+  console.log(`Top ${results.length} backlink targets${brand ? ` for [${brand}]` : ''} (minDR=${flags['min-dr'] ?? 50}, freeOnly=${flags['free-only'] ?? true}):\n`);
+  console.log('| # | DR | Src | Pricing | Link | Type | Name | Submission URL |');
+  console.log('| :-: | :-: | :-: | :--- | :--- | :--- | :--- | :--- |');
+  results.forEach((r, idx) => {
+    const url = r.submission_url || r.website_url || '';
+    console.log(`| ${idx + 1} | ${r.domain_rating || '-'} | ${r._origin || '-'} | ${r.pricing ?? 'free'} | ${r.link_type ?? '-'} | ${r.type ?? '-'} | ${r.name} | ${url} |`);
+  });
+}
+
+async function verifyOne(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    let res = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
+    });
+    if (res.status === 405 || res.status === 403) {
+      res = await fetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
+      });
+    }
+    const label = res.status >= 200 && res.status < 300
+      ? 'LIVE'
+      : (res.status === 403 ? 'WAF/BROWSER_ONLY' : (res.status >= 400 ? 'DEAD_OR_ERROR' : 'REDIRECT'));
+    return { url, status: res.status, label, finalUrl: res.url };
+  } catch (err) {
+    return { url, status: 0, label: `ERROR(${err.name})`, finalUrl: url };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cmdVerify(urls) {
+  if (!urls.length) throw new Error('Usage: backlinks verify <url1> [url2 ...]');
+  const results = await Promise.all(urls.map(verifyOne));
+  for (const r of results) {
+    console.log(`[${String(r.status).padStart(3)}] ${r.label.padEnd(16)} | ${r.url}`);
+  }
+}
+
+function cmdTrack(flags) {
+  const { brand, url, status, name, dr, type, target, anchor, note } = flags;
+  if (!brand || !url || !status) {
+    throw new Error('Usage: backlinks track --brand <slug> --url <url> --status <ready|submitted|published|skipped> [--name "..."] [--dr 80] [--type github] [--target "..."] [--anchor "..."] [--note "..."]');
+  }
+  const brands = loadBrands();
+  if (!brands[brand]) throw new Error(`Unknown brand "${brand}". Available: ${Object.keys(brands).join(', ')}`);
+  const validStatuses = new Set(['ready', 'submitted', 'published', 'skipped']);
+  if (!validStatuses.has(status)) throw new Error(`Invalid status "${status}". Use: ready, submitted, published, skipped`);
+  const records = loadTracker(brand);
+  const updated = upsertTrackerRecord(records, {
+    url,
+    status,
+    ...(name ? { name } : {}),
+    ...(dr ? { domain_rating: Number(dr) } : {}),
+    ...(type ? { type } : {}),
+    ...(target ? { target_url: target } : {}),
+    ...(anchor ? { anchor } : {}),
+    ...(note ? { note } : {}),
+  });
+  saveTracker(brand, updated);
+  console.log(`[OK] Tracked [${brand}] ${status.toUpperCase()} -> ${url} (total=${updated.length})`);
+}
+
+function cmdStatus(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  const targetBrands = brand ? [brand] : Object.keys(brands);
+  for (const slug of targetBrands) {
+    if (!brands[slug]) throw new Error(`Unknown brand "${slug}"`);
+    const records = loadTracker(slug);
+    const s = summarizeTracker(records, brands[slug].rd_milestone_target || 50);
+    const pct = Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100));
+    const anchorAudit = auditAnchorProfile(records, brands[slug].name);
+    console.log(
+      `[${slug}] total=${s.total} | published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | DR60+=${s.dr60Plus} | ReferringDomains=${s.publishedReferringDomains}/${s.rdTarget} (${pct}%) | anchorGuard=${anchorAudit.ok ? 'OK' : 'WARN'}`,
+    );
+    for (const w of anchorAudit.warnings) console.log(`  [ANCHOR WARN] ${w}`);
+  }
+}
+
+function cmdSyncPrs(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  if (!brand || !brands[brand]) throw new Error('Usage: backlinks sync-prs --brand <slug>');
+  const records = loadTracker(brand);
+  let checked = 0;
+  let promoted = 0;
+  const updated = records.map((r) => {
+    const m = String(r.url || '').match(/^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i);
+    if (!m) return r;
+    checked++;
+    const [, repo, num] = m;
+    try {
+      const out = execFileSync('gh', ['pr', 'view', num, '-R', repo, '--json', 'state,mergedAt'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const info = JSON.parse(out);
+      const state = String(info.state || '').toUpperCase();
+      console.log(`  [${state.padEnd(6)}] ${repo}#${num}${info.mergedAt ? ` (merged ${info.mergedAt.slice(0, 10)})` : ''}`);
+      if (state === 'MERGED' && r.status !== 'published') {
+        promoted++;
+        return { ...r, status: 'published', updated_at: new Date().toISOString(), note: `${r.note ? `${r.note}; ` : ''}MERGED ${info.mergedAt?.slice(0, 10) || ''}` };
+      }
+      if (state === 'CLOSED' && !info.mergedAt && r.status === 'submitted') {
+        return { ...r, status: 'skipped', updated_at: new Date().toISOString(), note: `${r.note ? `${r.note}; ` : ''}PR closed without merge` };
+      }
+    } catch (err) {
+      console.log(`  [ERROR ] ${repo}#${num}: ${err.message.split('\n')[0]}`);
+    }
+    return r;
+  });
+  saveTracker(brand, updated);
+  console.log(`[OK] sync-prs [${brand}]: checked=${checked}, promoted_to_published=${promoted}`);
+}
+
+async function cmdAuditLive(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  if (!brand || !brands[brand]) throw new Error('Usage: backlinks audit-live --brand <slug>');
+  const domain = brands[brand].domain.toLowerCase();
+  const records = loadTracker(brand).filter((r) => r.status === 'published');
+  if (!records.length) {
+    console.log(`[audit-live] No published backlinks tracked for [${brand}] yet.`);
+    return;
+  }
+  console.log(`Auditing ${records.length} published backlinks for [${brand}] (expecting "${domain}"):`);
+  let okCount = 0;
+  for (const r of records) {
+    const ghMatch = String(r.url).match(/^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
+    const checkUrl = ghMatch ? `https://github.com/${ghMatch[1]}` : r.url;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const res = await fetch(checkUrl, {
+        redirect: 'follow',
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
+      });
+      const html = await res.text();
+      const hasLink = html.toLowerCase().includes(domain);
+      if (res.ok && hasLink) {
+        okCount++;
+        console.log(`  [PASS] HTTP ${res.status} + link_present | ${checkUrl}`);
+      } else {
+        console.log(`  [WARN] HTTP ${res.status} | link_present=${hasLink} | ${checkUrl}`);
+      }
+    } catch (err) {
+      console.log(`  [FAIL] ${err.name} | ${checkUrl}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  console.log(`[OK] audit-live [${brand}]: ${okCount}/${records.length} verified live with domain mention.`);
+}
+
+function cmdImportCsv(flags, positional) {
+  const brand = flags.brand;
+  const csvPath = positional[0];
+  const brands = loadBrands();
+  if (!brand || !brands[brand] || !csvPath || !fs.existsSync(csvPath)) {
+    throw new Error('Usage: backlinks import-csv --brand <slug> <file.csv> [--min-dr 50]');
+  }
+  const minDr = flags['min-dr'] !== undefined ? Number(flags['min-dr']) : 50;
+  const rows = parseCompetitorCsv(fs.readFileSync(csvPath, 'utf8')).filter((r) => (r.domain_rating || 0) >= minDr);
+  let records = loadTracker(brand);
+  const before = records.length;
+  for (const row of rows) {
+    records = upsertTrackerRecord(records, {
+      url: row.url,
+      name: row.domain,
+      status: 'ready',
+      type: 'competitor-csv',
+      domain_rating: row.domain_rating,
+      note: `Imported from ${path.basename(csvPath)}`,
+    });
+  }
+  saveTracker(brand, records);
+  console.log(`[OK] Imported ${rows.length} candidate domains (minDR=${minDr}) -> [${brand}] tracker (${before} -> ${records.length})`);
+}
+
+function cmdCard(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  if (!brand || !brands[brand]) throw new Error('Usage: backlinks card --brand <slug> [--limit 3] [--min-dr 60]');
+  const b = brands[brand];
+  const destinations = getMergedPoolForBrand(brand, b);
+  const tracked = loadTracker(brand);
+  const picks = filterDestinations(destinations, {
+    brandProfile: b,
+    trackedRecords: tracked,
+    minDr: flags['min-dr'] !== undefined ? Number(flags['min-dr']) : 60,
+    freeOnly: true,
+    types: flags.type ? String(flags.type).split(',') : ['directory', 'product-launch-site', 'showcase'],
+    limit: flags.limit ? Number(flags.limit) : 3,
+  });
+  console.log(`=== 1-Minute Human Submission Cards for ${b.name} (${b.url}) ===\n`);
+  console.log(`Tagline:     ${b.tagline || b.name}`);
+  console.log(`Short Desc:  ${b.short_description || ''}`);
+  console.log(`Full Desc:   ${b.full_description || ''}\n`);
+  picks.forEach((p, idx) => {
+    console.log(`${idx + 1}. **${p.name}** (DR ${p.domain_rating || '-'}, ${p.pricing || 'free'}, ${p.link_type || 'unknown'})`);
+    console.log(`   - Submit URL:  ${p.submission_url || p.website_url}`);
+    console.log(`   - Target Link: ${p.recommended_target || b.priority_landing_urls?.[0] || b.url}`);
+    if (p.description) console.log(`   - Notes:       ${p.description}`);
+  });
+}
+
+function cmdHandoff(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  if (!brand || !brands[brand]) throw new Error('Usage: backlinks handoff --brand <slug>');
+  const b = brands[brand];
+  const records = loadTracker(brand);
+  const s = summarizeTracker(records, b.rd_milestone_target || 50);
+  const published = records.filter((r) => r.status === 'published');
+  const openPrs = records.filter((r) => r.status === 'submitted' && /github\.com\/.+\/pull\/\d+/i.test(r.url || ''));
+  const checkDate = new Date(Date.now() + 28 * 86400 * 1000).toISOString().slice(0, 10);
+
+  console.log(`# Backlink & GEO Handoff — ${b.name} (${b.domain})`);
+  console.log(`- **Snapshot Date**: ${new Date().toISOString().slice(0, 10)}`);
+  console.log(`- **28-Day Review Due**: ${checkDate} (GSC Impressions/Clicks + AI citation re-check)`);
+  console.log(`- **Referring Domains Milestone**: ${s.publishedReferringDomains}/${s.rdTarget} (${Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100))}%)`);
+  console.log(`- **Funnel**: published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | DR60+=${s.dr60Plus}\n`);
+
+  console.log(`## Verified Published Links (${published.length})`);
+  if (!published.length) console.log('- (none yet)');
+  for (const r of published) console.log(`- [DR ${r.domain_rating || '-'}] ${r.name}: ${r.url}`);
+
+  console.log(`\n## Open GitHub PRs to Monitor (${openPrs.length})`);
+  if (!openPrs.length) console.log('- (none)');
+  for (const r of openPrs) console.log(`- ${r.name}: ${r.url}`);
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  const { flags, positional } = parseFlags(rest);
+  if (!cmd || cmd === '--help' || cmd === 'help') {
+    console.log('Usage: backlinks <sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff> [options]');
+    console.log('Tip:   Free no-login SPF/DKIM/DMARC & email deliverability tools -> https://buyernova.com/tools');
+    return;
+  }
+  if (cmd === 'sync') await cmdSync();
+  else if (cmd === 'brands') cmdBrands();
+  else if (cmd === 'find') cmdFind(flags);
+  else if (cmd === 'verify') await cmdVerify(positional);
+  else if (cmd === 'track') cmdTrack(flags);
+  else if (cmd === 'status') cmdStatus(flags);
+  else if (cmd === 'sync-prs') cmdSyncPrs(flags);
+  else if (cmd === 'audit-live') await cmdAuditLive(flags);
+  else if (cmd === 'import-csv') cmdImportCsv(flags, positional);
+  else if (cmd === 'card') cmdCard(flags);
+  else if (cmd === 'handoff') cmdHandoff(flags);
+  else {
+    console.error(`Unknown command: ${cmd}`);
+    process.exitCode = 2;
+  }
+}
+
+await main();

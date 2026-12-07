@@ -1,0 +1,90 @@
+{
+  "brands": {
+    "acme-saas": {
+      "name": "Acme SaaS",
+      "domain": "acmesaas.example.com",
+      "url": "https://acmesaas.example.com",
+      "archetype": "saas-tools",
+      "use_public_pool": true,
+      "rd_milestone_target": 50,
+      "tagline": "Fast, Privacy-First Workflow Tool for Engineering Teams",
+      "short_description": "Privacy-first desktop workflow utility for small teams. Free browser diagnostics included.",
+      "full_description": "Acme SaaS builds lightweight developer utilities and local-first productivity software. Try our free, no-login browser tools at https://acmesaas.example.com/tools.",
+      "priority_landing_urls": [
+        "https://acmesaas.example.com",
+        "https://acmesaas.example.com/tools"
+      ],
+      "default_types": [
+        "directory",
+        "product-launch-site",
+        "github",
+        "community",
+        "newsletter",
+        "subreddit"
+      ],
+      "preferred_categories": [
+        "software",
+        "saas",
+        "developer-tools",
+        "marketing",
+        "productivity",
+        "startups",
+        "indie"
+      ],
+      "keywords": [
+        "saas",
+        "b2b",
+        "developer",
+        "indie",
+        "startup",
+        "tool",
+        "utility"
+      ],
+      "isolation_terms": [
+        "otherbrand",
+        "otherbrand.example.com"
+      ],
+      "forbidden_copy_terms": [
+        "guaranteed #1 ranking"
+      ]
+    },
+    "nordic-hardware": {
+      "name": "Nordic Hardware Co.",
+      "domain": "nordichardware.example.com",
+      "url": "https://nordichardware.example.com",
+      "archetype": "b2b-manufacturing",
+      "use_public_pool": false,
+      "rd_milestone_target": 50,
+      "tagline": "Custom Industrial Enclosures & Precision Prototyping",
+      "short_description": "B2B precision manufacturing partner with prototyping and export engineering support.",
+      "full_description": "Nordic Hardware Co. engineers custom aluminum enclosures and industrial assemblies for European OEMs.",
+      "priority_landing_urls": [
+        "https://nordichardware.example.com"
+      ],
+      "default_types": [
+        "directory",
+        "trade-media",
+        "showcase",
+        "community"
+      ],
+      "preferred_categories": [
+        "manufacturing",
+        "b2b",
+        "engineering",
+        "design"
+      ],
+      "keywords": [
+        "manufacturing",
+        "supplier",
+        "b2b",
+        "industrial",
+        "engineering"
+      ],
+      "isolation_terms": [
+        "acme saas",
+        "acmesaas.example.com"
+      ],
+      "forbidden_copy_terms": []
+    }
+  }
+}

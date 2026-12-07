@@ -1,0 +1,32 @@
+{
+  "brand": "nordic-hardware",
+  "updated_at": "2026-12-07",
+  "destinations": [
+    {
+      "slug": "thomasnet",
+      "name": "Thomasnet",
+      "type": "directory",
+      "website_url": "https://www.thomasnet.com/",
+      "submission_url": "https://www.thomasnet.com/claim",
+      "pricing": "free",
+      "link_type": "dofollow",
+      "domain_rating": 82,
+      "categories": ["manufacturing", "b2b"],
+      "description": "North American B2B industrial supplier directory",
+      "recommended_target": "https://nordichardware.example.com/"
+    },
+    {
+      "slug": "europages",
+      "name": "Europages",
+      "type": "directory",
+      "website_url": "https://www.europages.co.uk/",
+      "submission_url": "https://www.europages.co.uk/",
+      "pricing": "free",
+      "link_type": "dofollow",
+      "domain_rating": 78,
+      "categories": ["manufacturing", "b2b"],
+      "description": "Pan-European B2B sourcing directory",
+      "recommended_target": "https://nordichardware.example.com/"
+    }
+  ]
+}

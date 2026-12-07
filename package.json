@@ -1,0 +1,37 @@
+{
+  "name": "open-backlink-kit",
+  "version": "1.0.0",
+  "description": "Zero-dependency, multi-brand white-hat backlink discovery, anchor-risk auditing, PR tracking, live link verification, and brand-isolated syndication CLI + AI Agent Skill.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "backlinks": "./bin/backlinks.mjs",
+    "syndicate": "./bin/syndicate.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "sync": "node ./bin/backlinks.mjs sync"
+  },
+  "keywords": [
+    "seo",
+    "geo",
+    "backlinks",
+    "white-hat-seo",
+    "link-building",
+    "syndication",
+    "devto",
+    "bluesky",
+    "linkedin",
+    "ai-agent-skill",
+    "cli"
+  ],
+  "homepage": "https://buyernova.com/tools",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Alexanderhe1212/open-backlink-kit.git"
+  },
+  "author": "BuyerNova <support@buyernova.com>"
+}
