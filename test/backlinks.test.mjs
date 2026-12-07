@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   auditAnchorProfile,
   checkBrandIsolation,
   filterDestinations,
+  formatTrackerMarkdown,
   inferDomainRating,
   isFreePricing,
   mergeDestinationPools,
@@ -18,7 +21,9 @@ import {
 } from '../src/lib.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const brandsMap = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'brands.example.json'), 'utf8')).brands;
+const ROOT_DIR = path.resolve(__dirname, '..');
+const CLI_PATH = path.join(ROOT_DIR, 'bin', 'backlinks.mjs');
+const brandsMap = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'brands.example.json'), 'utf8')).brands;
 
 const SAMPLE_DESTINATIONS = [
   {
@@ -142,4 +147,69 @@ test('parseCompetitorCsv extracts unique referring domains from CSV exports', ()
   assert.equal(rows.length, 2);
   assert.equal(rows[0].domain, 'example.org');
   assert.equal(rows[1].domain_rating, 75);
+});
+
+test('formatTrackerMarkdown includes 50 RD milestone and sorts published/pending by DR descending', () => {
+  const records = [
+    { url: 'https://dev.to/acme/post', name: 'DEV.to Guide', status: 'published', type: 'community', domain_rating: 91, target_url: 'https://acmesaas.example.com', anchor: 'Acme SaaS' },
+    { url: 'https://github.com/org/awesome-dev/pull/10', name: 'awesome-dev#10', status: 'published', type: 'github', domain_rating: 96, target_url: 'https://acmesaas.example.com/tools', anchor: 'Acme SaaS Tools' },
+    { url: 'https://www.saashub.com/services/submit', name: 'SaaSHub', status: 'submitted', type: 'directory', domain_rating: 81, target_url: 'https://acmesaas.example.com', anchor: 'Acme SaaS' },
+    { url: 'https://github.com/org/awesome-cli/pull/5', name: 'awesome-cli#5', status: 'submitted', type: 'github', domain_rating: 96, target_url: 'https://acmesaas.example.com', anchor: 'Acme SaaS' },
+  ];
+  const md = formatTrackerMarkdown(records, brandsMap['acme-saas'], { brandSlug: 'acme-saas', generatedAt: '2026-12-07T00:00:00Z' });
+  assert.match(md, /50 RD Milestone\*\*: 2\/50 Referring Domains \(4%\)/);
+  assert.match(md, /## Published \(2\)/);
+  assert.match(md, /## Pending \/ In-Review \(2\)/);
+  assert.ok(md.indexOf('awesome-dev#10') < md.indexOf('DEV.to Guide'), 'published rows should be sorted by DR descending');
+  assert.ok(md.indexOf('awesome-cli#5') < md.indexOf('SaaSHub'), 'pending rows should be sorted by DR descending');
+});
+
+test('CLI init creates brands.json from brands.example.json and never overwrites existing file', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obk-init-test-'));
+  try {
+    const out1 = execFileSync(process.execPath, [CLI_PATH, 'init'], { cwd: tmpDir, encoding: 'utf8' });
+    const target = path.join(tmpDir, 'brands.json');
+    assert.match(out1, /\[OK\] Created/);
+    assert.equal(fs.existsSync(target), true);
+    const parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
+    assert.ok(parsed.brands['acme-saas']);
+
+    const sentinel = '{"brands":{"custom":{"name":"Custom","domain":"custom.example.com"}}}\n';
+    fs.writeFileSync(target, sentinel, 'utf8');
+    const out2 = execFileSync(process.execPath, [CLI_PATH, 'init'], { cwd: tmpDir, encoding: 'utf8' });
+    assert.match(out2, /\[SKIP\] brands\.json already exists/);
+    assert.equal(fs.readFileSync(target, 'utf8'), sentinel);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('CLI export-md exports tracker JSON into Markdown progress table', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obk-export-test-'));
+  try {
+    const stateDir = path.join(tmpDir, 'state');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(stateDir, 'tracker-acme-saas.json'),
+      JSON.stringify({
+        brand: 'acme-saas',
+        records: [
+          { url: 'https://dev.to/acme/a', name: 'DEV.to', status: 'published', type: 'community', domain_rating: 91, target_url: 'https://acmesaas.example.com', anchor: 'Acme SaaS' },
+          { url: 'https://github.com/org/list/pull/1', name: 'org/list#1', status: 'submitted', type: 'github', domain_rating: 96, target_url: 'https://acmesaas.example.com/tools', anchor: 'Acme SaaS' },
+        ],
+      }),
+      'utf8',
+    );
+    const md = execFileSync(process.execPath, [CLI_PATH, 'export-md', '--brand', 'acme-saas'], {
+      cwd: tmpDir,
+      env: { ...process.env, BACKLINKS_STATE_DIR: stateDir },
+      encoding: 'utf8',
+    });
+    assert.match(md, /# Backlink Progress Report — Acme SaaS \(acmesaas\.example\.com\)/);
+    assert.match(md, /50 RD Milestone\*\*: 1\/50 Referring Domains \(2%\)/);
+    assert.match(md, /\| 91 \| DEV\.to \|/);
+    assert.match(md, /\| 96 \| org\/list#1 \|/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

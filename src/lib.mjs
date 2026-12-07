@@ -354,3 +354,67 @@ export function parseCompetitorCsv(csvText) {
   }
   return rows;
 }
+
+function escapeMdCell(val) {
+  return String(val ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+}
+
+function sortByDrDesc(list) {
+  return [...list].sort((a, b) => {
+    const drDiff = (Number(b?.domain_rating) || 0) - (Number(a?.domain_rating) || 0);
+    if (drDiff !== 0) return drDiff;
+    return String(a?.name || a?.url || '').localeCompare(String(b?.name || b?.url || ''));
+  });
+}
+
+export function formatTrackerMarkdown(records, brandProfile = {}, opts = {}) {
+  const rdTarget = Number(brandProfile?.rd_milestone_target) || 50;
+  const s = summarizeTracker(records, rdTarget);
+  const pct = Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100));
+  const anchorAudit = auditAnchorProfile(records, brandProfile?.name || '');
+  const brandName = brandProfile?.name || opts.brandSlug || 'Unknown Brand';
+  const domain = brandProfile?.domain || '';
+  const dateStr = (opts.generatedAt ? new Date(opts.generatedAt) : new Date()).toISOString().slice(0, 10);
+
+  const published = sortByDrDesc((records || []).filter((r) => String(r?.status || '').toLowerCase() === 'published'));
+  const pending = sortByDrDesc((records || []).filter((r) => String(r?.status || '').toLowerCase() === 'submitted'));
+
+  const lines = [
+    `# Backlink Progress Report — ${brandName}${domain ? ` (${domain})` : ''}`,
+    '',
+    `- **Generated**: ${dateStr}`,
+    `- **${s.rdTarget} RD Milestone**: ${s.publishedReferringDomains}/${s.rdTarget} Referring Domains (${pct}%)`,
+    `- **Funnel**: total=${s.total} | published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | DR60+=${s.dr60Plus} | anchorGuard=${anchorAudit.ok ? 'OK' : 'WARN'}`,
+    '',
+    `## Published (${published.length})`,
+    '',
+  ];
+
+  if (!published.length) {
+    lines.push('_None yet._');
+  } else {
+    lines.push('| DR | Name | Type | Target URL | Anchor | Live URL |');
+    lines.push('| :-: | :--- | :--- | :--- | :--- | :--- |');
+    for (const r of published) {
+      lines.push(
+        `| ${r.domain_rating || '-'} | ${escapeMdCell(r.name || normalizeDomain(r.url))} | ${escapeMdCell(r.type || '-')} | ${escapeMdCell(r.target_url || '-')} | ${escapeMdCell(r.anchor || '-')} | ${escapeMdCell(r.url)} |`,
+      );
+    }
+  }
+
+  lines.push('', `## Pending / In-Review (${pending.length})`, '');
+
+  if (!pending.length) {
+    lines.push('_None pending._');
+  } else {
+    lines.push('| DR | Name | Type | Target URL | Anchor | Submission URL |');
+    lines.push('| :-: | :--- | :--- | :--- | :--- | :--- |');
+    for (const r of pending) {
+      lines.push(
+        `| ${r.domain_rating || '-'} | ${escapeMdCell(r.name || normalizeDomain(r.url))} | ${escapeMdCell(r.type || '-')} | ${escapeMdCell(r.target_url || '-')} | ${escapeMdCell(r.anchor || '-')} | ${escapeMdCell(r.url)} |`,
+      );
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}

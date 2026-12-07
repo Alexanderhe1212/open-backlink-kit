@@ -28,7 +28,7 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Antigra
 ```bash
 git clone https://github.com/Alexanderhe1212/open-backlink-kit.git
 cd open-backlink-kit
-cp brands.example.json brands.json   # edit with your own brand(s)
+node bin/backlinks.mjs init          # creates brands.json from brands.example.json safely
 
 # 1. Sync 3,500+ curated public destinations
 node bin/backlinks.mjs sync
@@ -51,6 +51,7 @@ node bin/backlinks.mjs card --brand acme-saas --limit 3
 
 | Command | What it does |
 | :--- | :--- |
+| `init` | Copies `brands.example.json` to `brands.json` in the current directory if it does not already exist (never overwrites). |
 | `sync` | Syncs the latest `destinations.json` (3,500+ curated sites) into local `state/`. |
 | `brands` | Lists all configured brands, pool counts, and `50 Referring Domains` progress. |
 | `find --brand <slug>` | Filters by `--min-dr`, `--free-only`, `--dofollow`, `--type`, `--category`, `--query`, automatically excluding tracked URLs & PR repos. |
@@ -61,6 +62,7 @@ node bin/backlinks.mjs card --brand acme-saas --limit 3
 | `audit-live --brand <slug>` | Fetches all `published` pages to verify `HTTP 200` and confirm your domain link is still present in HTML. |
 | `card --brand <slug>` | Outputs ready-to-paste directory submission cards for human 1-minute submission (never bypasses CAPTCHAs). |
 | `handoff --brand <slug>` | Generates a Markdown handoff snapshot with a 28-day GSC & AI-citation review checklist. |
+| `export-md --brand <slug> [--out <file.md>]` | Exports `state/tracker-<brand>.json` as a clean Markdown progress report with `50 RD` milestone and DR-sorted published/pending tables. |
 | `status [--brand <slug>]` | Prints funnel counts, `50 Referring Domains` milestone progress, and anchor-text guardrail status (`OK`/`WARN`). |
 
 ### `bin/syndicate.mjs`

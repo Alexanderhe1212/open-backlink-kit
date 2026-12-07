@@ -4,6 +4,7 @@
  * Maintained by BuyerNova (https://buyernova.com/tools) | MIT License
  *
  * Commands:
+ *   backlinks init
  *   backlinks sync
  *   backlinks brands
  *   backlinks find --brand <slug> [--min-dr 60] [--free-only] [--dofollow] [--type a,b] [--category a,b] [--query kw] [--limit 15] [--json]
@@ -15,6 +16,7 @@
  *   backlinks import-csv --brand <slug> <file.csv> [--min-dr 50]
  *   backlinks card --brand <slug> [--limit 3] [--min-dr 60]
  *   backlinks handoff --brand <slug>
+ *   backlinks export-md --brand <slug> [--out <file.md>]
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -23,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import {
   auditAnchorProfile,
   filterDestinations,
+  formatTrackerMarkdown,
   mergeDestinationPools,
   parseCompetitorCsv,
   summarizeTracker,
@@ -38,6 +41,8 @@ const SOURCE_URL = 'https://raw.githubusercontent.com/alvinunreal/awesome-submit
 
 function resolveBrandsPath() {
   if (process.env.BACKLINKS_BRANDS_FILE) return process.env.BACKLINKS_BRANDS_FILE;
+  const cwdPath = path.join(process.cwd(), 'brands.json');
+  if (fs.existsSync(cwdPath)) return cwdPath;
   const userPath = path.join(ROOT_DIR, 'brands.json');
   if (fs.existsSync(userPath)) return userPath;
   return path.join(ROOT_DIR, 'brands.example.json');
@@ -424,15 +429,50 @@ function cmdHandoff(flags) {
   for (const r of openPrs) console.log(`- ${r.name}: ${r.url}`);
 }
 
+function cmdInit() {
+  const targetPath = path.join(process.cwd(), 'brands.json');
+  if (fs.existsSync(targetPath)) {
+    console.log(`[SKIP] brands.json already exists at ${targetPath} — not overwriting. Edit it directly to configure your brand(s).`);
+    return;
+  }
+  const cwdExample = path.join(process.cwd(), 'brands.example.json');
+  const templatePath = fs.existsSync(cwdExample) ? cwdExample : path.join(ROOT_DIR, 'brands.example.json');
+  if (!fs.existsSync(templatePath)) {
+    throw new Error(`Template not found: ${templatePath}`);
+  }
+  fs.copyFileSync(templatePath, targetPath);
+  console.log(`[OK] Created ${targetPath} from ${path.basename(templatePath)}.`);
+  console.log('Next: edit brands.json with your brand domain, tagline, and isolation_terms, then run: node bin/backlinks.mjs sync');
+}
+
+function cmdExportMd(flags) {
+  const brand = flags.brand;
+  const brands = loadBrands();
+  if (!brand || !brands[brand]) {
+    throw new Error(`Usage: backlinks export-md --brand <slug> [--out <file.md>] (available: ${Object.keys(brands).join(', ')})`);
+  }
+  const records = loadTracker(brand);
+  const md = formatTrackerMarkdown(records, brands[brand], { brandSlug: brand });
+  if (flags.out) {
+    const outPath = path.resolve(String(flags.out));
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, md, 'utf8');
+    console.log(`[OK] Exported Markdown progress table for [${brand}] -> ${outPath}`);
+    return;
+  }
+  process.stdout.write(md);
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { flags, positional } = parseFlags(rest);
   if (!cmd || cmd === '--help' || cmd === 'help') {
-    console.log('Usage: backlinks <sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff> [options]');
+    console.log('Usage: backlinks <init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
     console.log('Tip:   Free no-login SPF/DKIM/DMARC & email deliverability tools -> https://buyernova.com/tools');
     return;
   }
-  if (cmd === 'sync') await cmdSync();
+  if (cmd === 'init') cmdInit();
+  else if (cmd === 'sync') await cmdSync();
   else if (cmd === 'brands') cmdBrands();
   else if (cmd === 'find') cmdFind(flags);
   else if (cmd === 'verify') await cmdVerify(positional);
@@ -443,6 +483,7 @@ async function main() {
   else if (cmd === 'import-csv') cmdImportCsv(flags, positional);
   else if (cmd === 'card') cmdCard(flags);
   else if (cmd === 'handoff') cmdHandoff(flags);
+  else if (cmd === 'export-md') cmdExportMd(flags);
   else {
     console.error(`Unknown command: ${cmd}`);
     process.exitCode = 2;

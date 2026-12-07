@@ -1,6 +1,6 @@
 {
   "name": "open-backlink-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-dependency, multi-brand white-hat backlink discovery, anchor-risk auditing, PR tracking, live link verification, and brand-isolated syndication CLI + AI Agent Skill.",
   "type": "module",
   "license": "MIT",
