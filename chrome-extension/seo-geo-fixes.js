@@ -148,15 +148,45 @@ export function buildCheckFixSnippet(check, report = {}) {
   }
 }
 
-export function buildAiFixPrompt(report) {
+export function buildAiFixPrompt(report, opts = {}) {
   const pageUrl = cleanTargetUrl(report.displayTarget || report.target || '');
   const failed = (report.checks || []).filter((c) => !c.passed);
+  const lang = opts.lang === 'zh' ? 'zh' : 'en';
+  const goal = (opts.businessGoal || '').trim();
+
+  if (lang === 'zh') {
+    const lines = [
+      `请作为资深技术 SEO 与 GEO (AI 搜索优化) 工程师，帮我修复以下网页中未通过的检测项，目标是达到 100/100 满贯，同时绝不编造数据、不破坏现有视觉设计：`,
+      ``,
+      `- 目标网址：${pageUrl}`,
+      `- 当前得分：${report.score}/100 (等级 ${report.grade}，通过 ${report.passedCount}/${report.totalChecks} 项)`,
+      ...(goal ? [`- 我的业务与产品：${goal}`] : []),
+      ``,
+    ];
+    if (failed.length === 0) {
+      lines.push('当前 12 项 SEO & GEO 技术信号已全部通过。请仅做轻量的可读性、事实新鲜度与转化 CTA 润色。');
+    } else {
+      lines.push('### 待修复的失败项');
+      for (const f of failed) {
+        lines.push(`${f.number}. **${f.label}** (当前状态：${f.value}) -> ${f.fix}`);
+      }
+      lines.push('');
+      lines.push('### 严格执行护栏');
+      lines.push('- 所有修复后的标题、Answer-First 首段 (40-100 词)、语义 HTML <table>、内外链与 JSON-LD 必须直接输出在服务端/静态 HTML 中 (无需执行 JS 即可被抓取)。');
+      lines.push('- 严禁编造统计数据、客户评价、认证资质或虚假价格，仅使用可验证事实或官方标准。');
+      lines.push('- 保持 <title> 30-60 加权字符，<meta name="description"> 70-160 加权字符。');
+      lines.push('- 直接输出可复制替换的 HTML / JSX / robots.txt 代码补丁。');
+    }
+    return lines.join('\n');
+  }
+
   const lines = [
     `Act as a senior technical SEO & GEO (Generative Engine Optimization) engineer.`,
     `Fix the following failing SEO & GEO checks on this page so it reaches 100/100 without fabricating claims or breaking visual design:`,
     ``,
     `- Target URL: ${pageUrl}`,
     `- Current Score: ${report.score}/100 (Grade ${report.grade}, ${report.passedCount}/${report.totalChecks} passed)`,
+    ...(goal ? [`- Business Context: ${goal}`] : []),
     ``,
   ];
 
@@ -185,7 +215,7 @@ export function buildFixPackMarkdown(report) {
     ``,
     `- **Score**: ${report.score}/100 (Grade ${report.grade}) · **Passed**: ${report.passedCount}/${report.totalChecks}`,
     `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
-    `- **Toolkit**: open-backlink-kit v2.2 (GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
+    `- **Toolkit**: open-backlink-kit v2.3 (GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
     ``,
     `---`,
     ``,
@@ -223,17 +253,100 @@ export function buildAiGrowthPlanMarkdown(report, opts = {}) {
   const origin = safeOrigin(pageUrl);
   const host = origin.replace(/^https?:\/\//i, '');
   const failed = (report.checks || []).filter((c) => !c.passed);
-  const goalText = (opts.businessGoal || '').trim() || '[Fill in 1 sentence: what you sell and who your ideal buyer is]';
-  const audienceText = (opts.targetAudience || '').trim() || '[Fill in: target country/language and buyer job title]';
-
-  const failingBullets = failed.length
-    ? failed.map((f) => `- Fix #${String(f.number).padStart(2, '0')} **${f.label}** (Observed: \`${f.value}\`): ${f.fix}`)
-    : ['- All 12 technical & GEO checks on this URL already pass (100/100). Focus immediately on Phase 2 content expansion and Phase 3 white-hat backlinks.'];
+  const lang = opts.lang === 'zh' ? 'zh' : 'en';
+  const goalText = (opts.businessGoal || '').trim() || (
+    lang === 'zh'
+      ? '[请用 1 句话补充：你卖什么产品/服务，目标客户是谁]'
+      : '[Fill in 1 sentence: what you sell and who your ideal buyer is]'
+  );
+  const audienceText = (opts.targetAudience || '').trim() || (
+    lang === 'zh'
+      ? '[请补充：目标市场/语言与核心决策人职位]'
+      : '[Fill in: target country/language and buyer job title]'
+  );
 
   const hasCsrRisk = Boolean(report.csrRisk) || failed.some((f) => f.id === 'static_word_count');
   const hasSchemaGap = failed.some((f) => f.id === 'schema_json_ld');
   const hasTableGap = failed.some((f) => f.id === 'semantic_table');
   const hasRobotsGap = failed.some((f) => f.id === 'ai_crawler_robots');
+
+  if (lang === 'zh') {
+    const zhFailingBullets = failed.length
+      ? failed.map((f) => `- 修复 #${String(f.number).padStart(2, '0')} **${f.label}** (当前：\`${f.value}\`)：${f.fix}`)
+      : ['- 当前页面 12 项 SEO & GEO 技术信号已全部满分通过 (100/100)，请直接进入第 2 阶段高转化内容扩张与第 3 阶段白帽外链建设。'];
+
+    const zhPriority = hasCsrRisk
+      ? '最高优先级：服务端静态 HTML 可读词数不足 (<300 词或存在 JS 渲染断层)。先开启 SSR/SSG 预渲染，再发新页面，确保 Googlebot、Bingbot、GPTBot、PerplexityBot、ClaudeBot 零 JS 直接读懂正文。'
+      : hasRobotsGap
+        ? '最高优先级：robots 规则拦截了搜索或 AI 爬虫。先放行 robots.txt 与 meta robots，否则新内容无法被收录和引用。'
+        : hasSchemaGap || hasTableGap
+          ? '高优先级：补齐 Schema.org JSON-LD 与语义 HTML <table> 对比表，打通 Google 富媒体摘要与 Bing/Copilot/AI 搜索引用。'
+          : '技术地基优秀：当前页面静态 SEO/GEO 信号健康，建议把 80% 精力投入底漏斗对比页、原创基准数据页与 DR 60+ 白帽外链。';
+
+    return [
+      `# 30 天 SEO & GEO 流量增长执行方案：${host}`,
+      ``,
+      `- **体检网址**：${pageUrl}`,
+      `- **当前得分**：${report.score}/100 (等级 ${report.grade} | 通过 ${report.passedCount}/${report.totalChecks} 项)`,
+      `- **生成时间**：${report.auditedAt || new Date().toISOString()}`,
+      `- **核心诊断**：${zhPriority}`,
+      ``,
+      `---`,
+      ``,
+      `## 复制下方总控提示词，直接发给你的 AI 助手执行 (ChatGPT / Claude / Cursor / Antigravity)`,
+      ``,
+      '```markdown',
+      `请作为我的专属 SEO、GEO (AI 搜索优化) 与自然流量增长工程师，按下面这套 30 天路线图为我的网站 (${origin}) 逐步执行。`,
+      ``,
+      `我的业务与产品：${goalText}`,
+      `我的目标买家：${audienceText}`,
+      `本次体检页面：${pageUrl} (得分：${report.score}/100，等级 ${report.grade})`,
+      ``,
+      `### 第 1 阶段 (第 1-3 天)：清零阻塞项 + 90 天锁定期`,
+      ...zhFailingBullets,
+      `- ${pageUrl} 修复上线后，对该 URL 启动 90 天编辑锁定期 (期间不反复改动 <title>、<h1> 或 slug，避免打断 Google 收录评估窗口)。`,
+      ``,
+      `### 第 2 阶段 (第 4-14 天)：底漏斗商业页与 AI 引用数据枢纽`,
+      `- 保持每周 2-4 篇高意图页面的稳健节奏 (严禁低质批量铺页)：`,
+      `  1. 1 篇原创行业基准/规格对比指南：必须包含服务端 HTML <table> (<thead>/<th>) 与权威一手标准引用。`,
+      `  2. 1 篇客观的「品类对比 / 竞品替代」选型指南 (严禁编造数据或无依据自排第一)。`,
+      `  3. 1 篇贴合目标买家真实痛点的场景落地页，首屏放清晰转化 CTA。`,
+      `- 每篇新页在 <h1> 正下方写一段 40-100 词的 Answer-First 直答摘要，并从站内旧页面补齐至少 3 条上下文入链 (零孤岛页)。`,
+      ``,
+      `### 第 3 阶段 (第 15-30 天)：DR 60+ 白帽外链与多引擎收录飞轮`,
+      `- 推进 15-25 个高权重 (DR 60+) 免费白帽引荐域名 (GitHub Awesome 开源清单、垂直行业目录、DEV.to / LinkedIn / 知乎专栏等正规内容分发，以及 <90 词的干货优先媒体自荐信)。`,
+      `- 精确匹配商业锚文本控制在 40% 以内，绝不碰垃圾论坛或付费外链农场。`,
+      `- 在 Google Search Console 提交 XML Sitemap，在 Bing Webmaster Tools / IndexNow 提交更新 URL，并在 28 天后复盘曝光、点击与 AI 助手引流数据。`,
+      ``,
+      `### 铁律护栏`,
+      `- 零编造：绝不虚构数据、评价、认证或价格。`,
+      `- 发布前先跑 12 项零 JS SEO/GEO 体检确保通过。`,
+      `- 现在请先问我需要补充的产品事实，然后直接输出第 1 天的具体修改代码。`,
+      '```',
+      ``,
+      `---`,
+      ``,
+      `## 30 天节奏总览表`,
+      ``,
+      `| 周期 | 重点动作 | 核心交付物 | 验收标准 |`,
+      `| :--- | :--- | :--- | :--- |`,
+      `| **第 1-3 天** | 技术与零 JS 修复 | 清零 \`${pageUrl}\` 的 ${failed.length} 个失败项 + 检查 \`robots.txt\` 与 \`sitemap.xml\` | 重跑体检达到 100/100 PASS |`,
+      `| **第 4-10 天** | GEO 引用数据枢纽 | 发布 1 篇含 HTML \`<table>\`、JSON-LD 与 40-100 词直答首段的基准指南 | \`>=3\` 条站内入链 + HTTP 200 |`,
+      `| **第 11-18 天** | 商业转化落地页 | 发布 1 篇客观选型对比页 + 1 篇场景落地页 + 首屏明确 CTA | 零 JS 渲染断层 + 移动端清晰 |`,
+      `| **第 19-30 天** | 白帽权威外链飞轮 | 投递 10+ DR 60+ 免费目录/GitHub 清单 + 2 篇权威平台长文 + 5 封 \`<90\` 词自荐 | 实测链接存活 + 锚文本健康 |`,
+      ``,
+      `---`,
+      ``,
+      `## 免费开源自动化与核验工具`,
+      `- **CLI + MCP + Chrome 插件 (MIT 开源)**：https://github.com/Alexanderhe1212/open-backlink-kit`,
+      `- **免费免登录 SPF/DKIM/DMARC 与域名健康检测工具**：https://buyernova.com/tools`,
+      ``,
+    ].join('\n');
+  }
+
+  const failingBullets = failed.length
+    ? failed.map((f) => `- Fix #${String(f.number).padStart(2, '0')} **${f.label}** (Observed: \`${f.value}\`): ${f.fix}`)
+    : ['- All 12 technical & GEO checks on this URL already pass (100/100). Focus immediately on Phase 2 content expansion and Phase 3 white-hat backlinks.'];
 
   const priorityNote = hasCsrRisk
     ? 'CRITICAL PRIORITY: Server-side HTML lacks readable text (<300 static words or CSR hydration gap). Enable SSR/SSG pre-rendering before publishing new pages so Googlebot, Bingbot, GPTBot, PerplexityBot, and ClaudeBot can read your copy.'

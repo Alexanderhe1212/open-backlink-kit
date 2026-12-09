@@ -1,4 +1,4 @@
-# Open Backlink Kit v2.2
+# Open Backlink Kit v2.3
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
@@ -6,11 +6,15 @@
 [![MCP Ready](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-8A2BE2.svg)](src/mcp-server.mjs)
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-10B981.svg)](chrome-extension/manifest.json)
 
-**Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit across 4 shareable surfaces: `npx` CLI, Zero-Config Local `MCP Server`, AI Agent `SKILL.md`, and Manifest V3 Chrome Extension.**
+**Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit across 4 shareable surfaces: `npx` CLI, Zero-Config Local `MCP Server`, AI Agent `SKILL.md`, and Manifest V3 Chrome Extension (EN / 中文).**
 
-Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude Code, Cursor, Antigravity, Codex) who want **verifiable search + AI-citation readiness and DR 60+ white-hat authority** without bloated dependencies, link farms, or $129/mo subscriptions.
+Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude Code, Cursor, Antigravity, Codex) who want **verifiable search + AI-citation readiness, in-tool code fixes, a 30-day AI-executable growth plan, and DR 60+ white-hat authority** without bloated dependencies, link farms, or $129/mo subscriptions.
 
 > Maintained by [**BuyerNova**](https://buyernova.com). Also try our free, no-login [**Domain Health & SPF/DKIM/DMARC Checker Suite**](https://buyernova.com/tools).
+
+<p align="center">
+  <img src="docs/scorecard-preview.svg" alt="Open Backlink Kit 12-Point Red/Green SEO and GEO Readiness Scorecard" width="540" />
+</p>
 
 ---
 
@@ -26,7 +30,7 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
 3. **AI Agent `SKILL.md` (`SKILL.md`)**:
    - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
 4. **Chrome Extension (`chrome-extension/`)**:
-   - **SEO & GEO One-Click Auditor v2.2** (Manifest V3): Compares **Live Rendered DOM vs Raw Server-Side HTML** in one click, opens an inline **Fix Code Drawer** on every failing check, copies a 1-click **AI Fix Prompt**, exports a **30-Day AI Growth Plan (.md)** you can hand straight to ChatGPT/Claude/Cursor, downloads a **Fix Pack (.md)**, and saves a `1080x1350` **PNG Scorecard**.
+   - **SEO & GEO One-Click Auditor v2.3** (Manifest V3, **EN / 中文** toggle): Compares **Live Rendered DOM vs Raw Server-Side HTML** in one click, opens an inline **Fix Code Drawer** on every failing check, accepts an optional 1-line business context input, copies a 1-click **AI Fix Prompt**, exports a **30-Day AI Growth Plan (.md)** you can hand straight to ChatGPT/Claude/Cursor, downloads a **Fix Pack (.md)**, and saves a `1080x1350` **PNG Scorecard**. Includes a ready-to-submit [Chrome Web Store Listing Kit](chrome-extension/STORE_LISTING.md).
 
 ---
 

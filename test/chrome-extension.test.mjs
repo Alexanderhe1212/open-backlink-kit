@@ -20,7 +20,7 @@ test('Chrome extension manifest.json is valid Manifest V3 with least-privilege p
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.2.0');
+  assert.equal(manifest.version, '2.3.0');
   assert.equal(manifest.name, 'SEO & GEO One-Click Auditor');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
   assert.equal(manifest.action.default_popup, 'popup.html');
@@ -46,6 +46,9 @@ test('Chrome extension popup.html complies with MV3 CSP and links to buyernova.c
   assert.match(popupHtml, /Copy AI Fix Prompt/);
   assert.match(popupHtml, /30d AI Growth Plan/);
   assert.match(popupHtml, /Fix Pack \(\.md\)/);
+  assert.match(popupHtml, /lang-toggle-btn/);
+  assert.match(popupHtml, /business-goal-input/);
+  assert.equal(fs.existsSync(path.join(EXT_DIR, 'STORE_LISTING.md')), true);
   assert.match(popupHtml, /Card \(PNG\)/);
   assert.match(popupHtml, /https:\/\/buyernova\.com\/tools\?utm_source=chrome_ext/);
   // MV3 forbids inline event handlers (onclick=, onload=, etc.)
@@ -92,6 +95,17 @@ test('seo-geo-fixes generates actionable code snippets for all 12 checks, AI Fix
   assert.match(growthPlan, /B2B SaaS analytics platform/);
   assert.match(growthPlan, /https:\/\/buyernova\.com\/tools/);
   assert.doesNotMatch(growthPlan, /\u2014/);
+
+  const zhPrompt = buildAiFixPrompt(report, { lang: 'zh', businessGoal: '跨境 SaaS 工具' });
+  assert.match(zhPrompt, /跨境 SaaS 工具/);
+  assert.match(zhPrompt, /待修复的失败项/);
+  assert.doesNotMatch(zhPrompt, /\u2014/);
+
+  const zhPlan = buildAiGrowthPlanMarkdown(report, { lang: 'zh', businessGoal: '跨境 SaaS 工具' });
+  assert.match(zhPlan, /# 30 天 SEO & GEO 流量增长执行方案：demo\.example\.com/);
+  assert.match(zhPlan, /跨境 SaaS 工具/);
+  assert.match(zhPlan, /https:\/\/buyernova\.com\/tools/);
+  assert.doesNotMatch(zhPlan, /\u2014/);
 });
 
 test('Chrome extension auditPageSnapshot detects CSR / JS-only hidden content vs true SSR HTML', () => {
@@ -153,7 +167,7 @@ test('All CLI binaries execute properly through npm-style symlinks and repo has 
 
 test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero em-dashes', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.2.0');
+  assert.equal(pkg.version, '2.3.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 

@@ -164,7 +164,7 @@ test('renderScorecardSvg and writeScorecardSvg produce valid XML-escaped 1080x13
   });
   const svg = renderScorecardSvg(report);
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1080 1350"/);
-  assert.match(svg, /Audited with open-backlink-kit v2\.2 · Free tools at buyernova\.com\/tools/);
+  assert.match(svg, /Audited with open-backlink-kit v2\.3 · Free tools at buyernova\.com\/tools/);
   assert.match(svg, /\?&lt;tag&gt;=\.\.\.&amp;b=\.\.\./);
   assert.doesNotMatch(svg, /secret/);
   assert.doesNotMatch(svg, /\u2014/);

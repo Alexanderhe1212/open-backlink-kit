@@ -357,7 +357,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v2.0 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v2.3 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -370,6 +370,9 @@ function initPopupUi() {
   const scoreValueEl = document.getElementById('score-value');
   const scoreSubEl = document.getElementById('score-sub');
   const toolbarEl = document.getElementById('toolbar');
+  const contextBarEl = document.getElementById('context-bar');
+  const businessGoalInput = document.getElementById('business-goal-input');
+  const langToggleBtn = document.getElementById('lang-toggle-btn');
   const checksListEl = document.getElementById('checks-list');
   const downloadBtn = document.getElementById('download-png-btn');
   const copyAiPromptBtn = document.getElementById('copy-ai-prompt-btn');
@@ -379,11 +382,61 @@ function initPopupUi() {
 
   let latestReport = null;
   let latestAuthFallback = false;
+  let uiLang = 'en';
+  try {
+    const savedLang = localStorage.getItem('obk_lang');
+    if (savedLang === 'zh' || savedLang === 'en') uiLang = savedLang;
+    const savedGoal = localStorage.getItem('obk_goal');
+    if (savedGoal && businessGoalInput) businessGoalInput.value = savedGoal;
+  } catch {
+    // Ignore storage restriction
+  }
+
+  const UI_STRINGS = {
+    en: {
+      toggleLang: '中文',
+      rerun: 'Re-scan',
+      copyPrompt: '✨ Copy AI Fix Prompt',
+      growthPlan: '🚀 30d AI Growth Plan',
+      fixPack: 'Fix Pack (.md)',
+      cardPng: 'Card (PNG)',
+      fixCode: 'Fix Code',
+      hide: 'Hide',
+      copyCode: 'Copy Code',
+      copied: 'Copied!',
+      goalPlaceholder: 'Optional: Your product / target buyer (customizes AI plan)...',
+    },
+    zh: {
+      toggleLang: 'EN',
+      rerun: '重新体检',
+      copyPrompt: '✨ 复制 AI 修复提示词',
+      growthPlan: '🚀 30天AI增长方案',
+      fixPack: '修复包 (.md)',
+      cardPng: '体检卡 (PNG)',
+      fixCode: '修复代码',
+      hide: '收起',
+      copyCode: '复制代码',
+      copied: '已复制!',
+      goalPlaceholder: '选填：一句话描述你的业务/目标客户 (自动定制 AI 增长方案)...',
+    },
+  };
+
+  function applyUiLanguage() {
+    const t = UI_STRINGS[uiLang];
+    if (langToggleBtn) langToggleBtn.textContent = t.toggleLang;
+    if (rerunBtn) rerunBtn.textContent = t.rerun;
+    if (copyAiPromptBtn) copyAiPromptBtn.textContent = t.copyPrompt;
+    if (downloadGrowthBtn) downloadGrowthBtn.textContent = t.growthPlan;
+    if (downloadFixPackBtn) downloadFixPackBtn.textContent = t.fixPack;
+    if (downloadBtn) downloadBtn.textContent = t.cardPng;
+    if (businessGoalInput) businessGoalInput.placeholder = t.goalPlaceholder;
+  }
+  applyUiLanguage();
 
   async function copyTextWithFeedback(text, btn, defaultLabel) {
     try {
       await navigator.clipboard.writeText(text);
-      btn.textContent = 'Copied!';
+      btn.textContent = UI_STRINGS[uiLang].copied;
       setTimeout(() => {
         btn.textContent = defaultLabel;
       }, 1400);
@@ -419,6 +472,7 @@ function initPopupUi() {
       hydrationBadgeEl.textContent = `Static HTML Verified: ${report.staticWords} raw words / ${report.domWords} DOM words`;
     }
 
+    if (contextBarEl) contextBarEl.classList.remove('hidden');
     toolbarEl.classList.remove('hidden');
     checksListEl.textContent = '';
 
@@ -470,9 +524,9 @@ function initPopupUi() {
         const copyCodeBtn = document.createElement('button');
         copyCodeBtn.type = 'button';
         copyCodeBtn.className = 'copy-fix-btn';
-        copyCodeBtn.textContent = 'Copy Code';
+        copyCodeBtn.textContent = UI_STRINGS[uiLang].copyCode;
         copyCodeBtn.addEventListener('click', () => {
-          copyTextWithFeedback(snippet.code, copyCodeBtn, 'Copy Code');
+          copyTextWithFeedback(snippet.code, copyCodeBtn, UI_STRINGS[uiLang].copyCode);
         });
         drawerHead.appendChild(howTo);
         drawerHead.appendChild(copyCodeBtn);
@@ -487,10 +541,10 @@ function initPopupUi() {
         const toggleBtn = document.createElement('button');
         toggleBtn.type = 'button';
         toggleBtn.className = 'copy-fix-btn';
-        toggleBtn.textContent = 'Fix Code';
+        toggleBtn.textContent = UI_STRINGS[uiLang].fixCode;
         toggleBtn.addEventListener('click', () => {
           const isHidden = drawer.classList.toggle('hidden');
-          toggleBtn.textContent = isHidden ? 'Fix Code' : 'Hide';
+          toggleBtn.textContent = isHidden ? UI_STRINGS[uiLang].fixCode : UI_STRINGS[uiLang].hide;
         });
 
         fixRow.appendChild(fixTxt);
@@ -504,6 +558,7 @@ function initPopupUi() {
   }
 
   function renderError(message) {
+    if (contextBarEl) contextBarEl.classList.add('hidden');
     toolbarEl.classList.add('hidden');
     hydrationBadgeEl.classList.add('hidden');
     scoreBoxEl.className = 'score-box score-neutral';
@@ -566,15 +621,40 @@ function initPopupUi() {
     a.remove();
   });
 
+  if (businessGoalInput) {
+    businessGoalInput.addEventListener('input', () => {
+      try {
+        localStorage.setItem('obk_goal', businessGoalInput.value);
+      } catch {
+        // Ignore storage restriction
+      }
+    });
+  }
+
+  if (langToggleBtn) {
+    langToggleBtn.addEventListener('click', () => {
+      uiLang = uiLang === 'en' ? 'zh' : 'en';
+      try {
+        localStorage.setItem('obk_lang', uiLang);
+      } catch {
+        // Ignore storage restriction
+      }
+      applyUiLanguage();
+      if (latestReport) renderReport(latestReport, latestAuthFallback);
+    });
+  }
+
   copyAiPromptBtn.addEventListener('click', () => {
     if (!latestReport) return;
-    const promptText = buildAiFixPrompt(latestReport);
-    copyTextWithFeedback(promptText, copyAiPromptBtn, '✨ Copy AI Fix Prompt');
+    const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+    const promptText = buildAiFixPrompt(latestReport, { lang: uiLang, businessGoal: goal });
+    copyTextWithFeedback(promptText, copyAiPromptBtn, UI_STRINGS[uiLang].copyPrompt);
   });
 
   downloadGrowthBtn.addEventListener('click', () => {
     if (!latestReport) return;
-    const md = buildAiGrowthPlanMarkdown(latestReport);
+    const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+    const md = buildAiGrowthPlanMarkdown(latestReport, { lang: uiLang, businessGoal: goal });
     const host = normalizeHost(latestReport.target) || 'page';
     const safeHost = host.replace(/[^a-z0-9.-]/gi, '-');
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -586,7 +666,7 @@ function initPopupUi() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    copyTextWithFeedback(md, downloadGrowthBtn, '🚀 30d AI Growth Plan');
+    copyTextWithFeedback(md, downloadGrowthBtn, UI_STRINGS[uiLang].growthPlan);
   });
 
   downloadFixPackBtn.addEventListener('click', () => {

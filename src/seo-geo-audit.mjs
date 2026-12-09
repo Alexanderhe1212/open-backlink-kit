@@ -275,7 +275,7 @@ export function renderScorecardSvg(report) {
     rowsSvg,
     `  <g transform="translate(48, 1264)">`,
     `    <line x1="0" y1="0" x2="984" y2="0" stroke="#1E293B" stroke-width="2" />`,
-    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.2 · Free tools at buyernova.com/tools</text>`,
+    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.3 · Free tools at buyernova.com/tools</text>`,
     `  </g>`,
     `</svg>`,
     '',
@@ -322,6 +322,7 @@ export function writeGrowthPlanMarkdown(report, outputPath, opts = {}) {
   const md = buildAiGrowthPlanMarkdown(report, {
     businessGoal: opts.businessGoal,
     targetAudience: opts.targetAudience,
+    lang: opts.lang,
   });
   fs.writeFileSync(resolved, md, 'utf8');
   return resolved;

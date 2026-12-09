@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SEO & GEO One-Click Auditor",
-  "version": "2.2.0",
-  "description": "1-click 12-point zero-JS SEO & GEO audit with inline Fix Code, 1-click AI Fix Prompt, 30-Day AI Growth Plan, and PNG Scorecard.",
+  "version": "2.3.0",
+  "description": "1-click 12-point zero-JS SEO & GEO audit (EN/ZH) with inline Fix Code, AI Fix Prompt, 30-Day AI Growth Plan, and PNG Scorecard.",
   "permissions": [
     "activeTab",
     "scripting"

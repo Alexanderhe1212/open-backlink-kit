@@ -42,7 +42,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '2.2.0',
+  version: '2.3.0',
 };
 
 export const MCP_TOOLS = [
@@ -102,6 +102,11 @@ export const MCP_TOOLS = [
         target_audience: {
           type: 'string',
           description: 'Optional target country/language and ideal buyer job title.',
+        },
+        lang: {
+          type: 'string',
+          enum: ['en', 'zh'],
+          description: 'Output language for the growth plan and AI execution prompt (en or zh). Defaults to en.',
         },
         growth_plan_output_path: {
           type: 'string',
@@ -337,7 +342,8 @@ async function executeMcpTool(name, args, context = {}) {
     const report = await auditTarget(target, { allowedRootDir: workspaceDir });
     const businessGoal = typeof safeArgs.business_goal === 'string' ? safeArgs.business_goal : '';
     const targetAudience = typeof safeArgs.target_audience === 'string' ? safeArgs.target_audience : '';
-    const markdown = buildAiGrowthPlanMarkdown(report, { businessGoal, targetAudience });
+    const lang = safeArgs.lang === 'zh' ? 'zh' : 'en';
+    const markdown = buildAiGrowthPlanMarkdown(report, { businessGoal, targetAudience, lang });
     let growthPlanPath = null;
     const rawOut = safeArgs.growth_plan_output_path || safeArgs.output_path;
     if (rawOut && typeof rawOut === 'string') {
@@ -345,6 +351,7 @@ async function executeMcpTool(name, args, context = {}) {
         allowedRootDir: workspaceDir,
         businessGoal,
         targetAudience,
+        lang,
       });
     }
     const textOut = growthPlanPath ? `${markdown}\n[OK] 30-Day Growth Plan saved to: ${growthPlanPath}\n` : markdown;

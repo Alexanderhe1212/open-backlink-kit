@@ -511,6 +511,7 @@ async function cmdAuditUrl(flags, positional) {
     growthPlanPath = writeGrowthPlanMarkdown(report, rawGrowthPlan, {
       businessGoal: typeof flags.goal === 'string' ? flags.goal : '',
       targetAudience: typeof flags.audience === 'string' ? flags.audience : '',
+      lang: flags.lang === 'zh' ? 'zh' : 'en',
     });
   }
   if (flags.json) {

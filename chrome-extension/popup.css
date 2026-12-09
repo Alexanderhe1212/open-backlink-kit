@@ -60,6 +60,36 @@ body {
   gap: 7px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.context-bar {
+  display: flex;
+}
+
+.context-input {
+  width: 100%;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.context-input:focus {
+  border-color: var(--sky);
+}
+
+.context-input::placeholder {
+  color: #64748b;
+}
+
 .brand-icon {
   border-radius: 6px;
 }

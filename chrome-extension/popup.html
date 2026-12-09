@@ -13,9 +13,12 @@
           <div class="brand-title-group">
             <img src="icon48.png" alt="Auditor Icon" class="brand-icon" width="24" height="24" />
             <h1 class="brand-title">SEO &amp; GEO Auditor</h1>
-            <span class="version-pill">v2.2</span>
+            <span class="version-pill">v2.3</span>
           </div>
-          <button id="rerun-btn" type="button" class="ghost-btn" title="Re-run page audit">Re-scan</button>
+          <div class="header-actions">
+            <button id="lang-toggle-btn" type="button" class="ghost-btn" title="Switch UI &amp; AI Plan language">中文</button>
+            <button id="rerun-btn" type="button" class="ghost-btn" title="Re-run page audit">Re-scan</button>
+          </div>
         </div>
         <div id="target-url" class="target-url">Scanning active tab...</div>
       </header>
@@ -31,6 +34,17 @@
           <div id="score-sub" class="score-sub">OUT OF 100</div>
         </div>
       </section>
+
+      <div id="context-bar" class="context-bar hidden">
+        <input
+          id="business-goal-input"
+          type="text"
+          class="context-input"
+          maxlength="160"
+          placeholder="Optional: Your product / target buyer (customizes AI plan)..."
+          aria-label="Optional business goal to customize AI prompt and growth plan"
+        />
+      </div>
 
       <div id="toolbar" class="toolbar hidden">
         <button id="copy-ai-prompt-btn" type="button" class="primary-btn">
