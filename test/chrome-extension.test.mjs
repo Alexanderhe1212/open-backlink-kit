@@ -20,7 +20,7 @@ test('Chrome extension manifest.json is valid Manifest V3 with least-privilege p
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.3.1');
+  assert.equal(manifest.version, '2.4.0');
   assert.equal(manifest.name, 'SEO & GEO Auditor');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
   assert.equal(manifest.action.default_popup, 'popup.html');
@@ -65,13 +65,15 @@ test('seo-geo-fixes generates actionable code snippets for all 12 checks, AI Fix
     domStats: { domH1Count: 0, domWords: 1 },
   });
 
-  // Verify every single one of the 12 check IDs maps to a dedicated fix snippet (never falls back to language: 'text')
-  assert.equal(report.checks.length, 12);
+  // Verify every single one of the 13 check IDs maps to a dedicated fix snippet (never falls back to language: 'text')
+  assert.equal(report.checks.length, 13);
   for (const check of report.checks) {
     const snip = buildCheckFixSnippet(check, report);
     assert.notEqual(snip.language, 'text', `Expected dedicated fix generator for check ID "${check.id}"`);
     assert.ok(snip.howToApply.length > 20);
     assert.ok(snip.code.length > 10);
+    assert.ok(check.tier === 'blocker' || check.tier === 'geo');
+    assert.ok(check.standard.length > 5);
   }
 
   const prompt = buildAiFixPrompt(report);
@@ -167,7 +169,7 @@ test('All CLI binaries execute properly through npm-style symlinks and repo has 
 
 test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero em-dashes', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.3.1');
+  assert.equal(pkg.version, '2.4.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 
@@ -179,6 +181,7 @@ test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero
     path.join(EXT_DIR, 'popup.css'),
     path.join(EXT_DIR, 'popup.js'),
     path.join(EXT_DIR, 'seo-geo-fixes.js'),
+    path.join(EXT_DIR, 'official-standards.js'),
   ];
   for (const file of filesToCheck) {
     const content = fs.readFileSync(file, 'utf8');

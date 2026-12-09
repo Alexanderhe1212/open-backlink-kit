@@ -33,6 +33,7 @@ function buildOptimalHtml() {
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SPF, DKIM &amp; DMARC Deliverability Guide | BuyerNova</title>
     <meta name="description" content="Complete engineering checklist for SPF, DKIM, and DMARC alignment, DNS lookup limits, and domain email health diagnostics for B2B engineering teams." />
     <link rel="canonical" href="https://buyernova.com/tools/domain-health-checker" />
@@ -80,8 +81,9 @@ test('evaluateSeoGeoHtml scores 100/100 (12/12 PASS) on a fully optimized static
     robotsTxt: 'User-agent: *\nAllow: /\n',
   });
   assert.equal(report.score, 100);
-  assert.equal(report.passedCount, 12);
+  assert.equal(report.passedCount, 13);
   assert.equal(report.failedCount, 0);
+  assert.equal(report.blockerFailedCount, 0);
   assert.equal(report.grade, 'A+');
   for (const check of report.checks) {
     assert.equal(check.passed, true, `Expected check #${check.number} (${check.id}) to pass, got value=${check.value}`);
@@ -164,7 +166,7 @@ test('renderScorecardSvg and writeScorecardSvg produce valid XML-escaped 1080x13
   });
   const svg = renderScorecardSvg(report);
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1080 1350"/);
-  assert.match(svg, /Audited with open-backlink-kit v2\.3 · Free tools at buyernova\.com\/tools/);
+  assert.match(svg, /Audited with open-backlink-kit v2\.4 · Free tools at buyernova\.com\/tools/);
   assert.match(svg, /\?&lt;tag&gt;=\.\.\.&amp;b=\.\.\./);
   assert.doesNotMatch(svg, /secret/);
   assert.doesNotMatch(svg, /\u2014/);
@@ -222,7 +224,7 @@ test('auditTarget and CLI audit-url work on both local HTML files and live HTTP 
     );
     const standaloneJson = JSON.parse(standaloneStdout);
     assert.equal(standaloneJson.score, 100);
-    assert.equal(standaloneJson.passedCount, 12);
+    assert.equal(standaloneJson.passedCount, 13);
 
     const liveReport = await auditTarget(`http://127.0.0.1:${port}/guide`);
     assert.equal(liveReport.score, 100);

@@ -7,122 +7,131 @@
     <text x="171" y="47" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="1.2" fill="#38BDF8">SEO &amp; GEO READINESS SCORECARD</text>
     <text x="28" y="96" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#F8FAFC">https://buyernova.com/tools</text>
     <text x="28" y="132" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" fill="#94A3B8">Zero-JS Static HTML + Bing/Copilot Grounding + AI Crawler Check</text>
-    <text x="28" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#CBD5E1">Passed 10/12 checks  |  Audited 2026-12-09</text>
+    <text x="28" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#CBD5E1">Passed 13/13 checks  |  Audited 2026-12-09</text>
     <rect x="758" y="24" width="202" height="144" rx="18" fill="#064E3B" stroke="#10B981" stroke-width="2.5" />
-    <text x="859" y="88" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="900" fill="#FFFFFF">84</text>
+    <text x="859" y="88" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="900" fill="#FFFFFF">100</text>
     <text x="859" y="116" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#E2E8F0">OUT OF 100</text>
-    <text x="859" y="148" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="800" fill="#10B981">GRADE B</text>
+    <text x="859" y="148" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="800" fill="#10B981">GRADE A+</text>
   </g>
-  <g transform="translate(48, 268)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#01  HTTP 200 / Reachable</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +10 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">HTTP 200</text>
+  <g transform="translate(48, 262)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#01  HTTP 200 / Reachable</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[BLOCKER] Earned +10 pts (Google Search Essentials &amp; Bing Webmaster Gui...)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">HTTP 200</text>
   </g>
-  <g transform="translate(48, 350)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#02  &lt;title&gt; Length (30-60 chars)</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +8 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">60 weighted chars</text>
+  <g transform="translate(48, 338)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#02  &lt;title&gt; Length (30-60 chars)</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +8 pts (Google Title Links &amp; Bing SEO Guidelines)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">60 weighted chars</text>
   </g>
-  <g transform="translate(48, 432)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#03  Single Descriptive &lt;h1&gt;</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +8 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">1 H1 (57 chars)</text>
+  <g transform="translate(48, 414)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#03  Single Descriptive &lt;h1&gt;</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +8 pts (Google SEO Starter Guide &amp; W3C Semantics)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">1 H1 (51 chars)</text>
   </g>
-  <g transform="translate(48, 514)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#04  Meta Description (70-160 chars)</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +8 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">157 weighted chars</text>
+  <g transform="translate(48, 490)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#04  Meta Description (70-160 chars)</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +6 pts (Google Snippets &amp; Bing Webmaster Guidelines)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">157 weighted chars</text>
   </g>
-  <g transform="translate(48, 596)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#05  Canonical Tag Present</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +8 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">Absolute URL</text>
+  <g transform="translate(48, 566)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#05  Canonical Tag Present</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[BLOCKER] Earned +8 pts (Google Canonicalization &amp; Bing Webmaster Guid...)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">Absolute URL</text>
   </g>
-  <g transform="translate(48, 678)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#06  Server-Side HTML Words (&gt;=300)</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +10 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">508 static words</text>
+  <g transform="translate(48, 642)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#06  Server-Side HTML Words (&gt;=300)</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[BLOCKER] Earned +10 pts (Google JS SEO &amp; Bing/Copilot Grounding)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">771 static words</text>
   </g>
-  <g transform="translate(48, 760)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#241014" stroke="#7F1D1D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#EF4444" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">FAIL</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#07  Semantic &lt;table&gt; (Bing/Copilot)</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#FCA5A5">Add a semantic &lt;table&gt; (&lt;thead&gt;/&lt;th&gt;/&lt;tbody&gt;) comparing specs, benchmarks, or key...</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">0 tables</text>
+  <g transform="translate(48, 718)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#07  Semantic Structure (Bing/Copilot)</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +6 pts (Microsoft Bing/Copilot Grounding &amp; Google Sni...)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">1 structured table(s)</text>
   </g>
-  <g transform="translate(48, 842)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#08  Schema.org JSON-LD Present</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +10 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">Organization, CollectionPage,...</text>
+  <g transform="translate(48, 794)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#08  Schema.org JSON-LD Present</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[BLOCKER] Earned +10 pts (Google Structured Data &amp; Bing Markup Guidelines)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">Organization, CollectionPage,...</text>
   </g>
-  <g transform="translate(48, 924)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#09  Internal &amp; External Citations</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +8 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">49 int / 3 ext</text>
+  <g transform="translate(48, 870)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#09  Internal &amp; External Citations</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +6 pts (Google Crawlable Links &amp; E-E-A-T Helpful Content)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">54 int / 5 ext</text>
   </g>
-  <g transform="translate(48, 1006)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#10  Image alt Attribute Coverage</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +6 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">0 imgs (clean)</text>
+  <g transform="translate(48, 946)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#10  Image alt Attribute Coverage</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +6 pts (Google Images Best Practices &amp; W3C WAI)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">0 imgs (clean)</text>
   </g>
-  <g transform="translate(48, 1088)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#10B981" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#11  AI &amp; Search Crawler Access</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#86EFAC">Earned +8 pts</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">6/6 bots allowed</text>
+  <g transform="translate(48, 1022)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#11  AI &amp; Search Crawler Access</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[BLOCKER] Earned +10 pts (RFC 9309 &amp; Google/Bing Crawling Guidelines)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">6/6 bots allowed</text>
   </g>
-  <g transform="translate(48, 1170)">
-    <rect x="0" y="0" width="984" height="70" rx="12" fill="#241014" stroke="#7F1D1D" stroke-width="1.5" />
-    <rect x="16" y="17" width="76" height="36" rx="8" fill="#EF4444" />
-    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">FAIL</text>
-    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#12  Answer-First Intro (40-100w)</text>
-    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#FCA5A5">Expand opening &lt;p&gt; after &lt;h1&gt; from 25 to 40-100 words so it stands alone as a cit...</text>
-    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
-    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">25 words after H1</text>
+  <g transform="translate(48, 1098)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#12  Answer-First Intro (25-120w)</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[GEO] Earned +6 pts (Google AI Features &amp; Bing/Copilot Passage Ext...)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">57 words after H1</text>
+  </g>
+  <g transform="translate(48, 1174)">
+    <rect x="0" y="0" width="984" height="66" rx="12" fill="#0B221A" stroke="#14532D" stroke-width="1.5" />
+    <rect x="16" y="15" width="76" height="36" rx="8" fill="#10B981" />
+    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">PASS</text>
+    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#13  Mobile-First Viewport</text>
+    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#86EFAC">[BLOCKER] Earned +6 pts (Google Mobile-First Indexing)</text>
+    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />
+    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">device-width OK</text>
   </g>
   <g transform="translate(48, 1264)">
     <line x1="0" y1="0" x2="984" y2="0" stroke="#1E293B" stroke-width="2" />
-    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.3 · Free tools at buyernova.com/tools</text>
+    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.4 · Free tools at buyernova.com/tools</text>
   </g>
 </svg>

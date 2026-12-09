@@ -1,4 +1,4 @@
-# Open Backlink Kit v2.3
+# Open Backlink Kit v2.4
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
@@ -21,12 +21,13 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
 ## 4 Surfaces in One Zero-Dependency Repo
 
 1. **`npx` CLI (`audit-url`, `lock` / `locks`, `backlinks`, `syndicate`)**:
-   - **1-Second Zero-JS 12-Point SEO & GEO Auditor**: Audits live URLs or local `.html` files for Google Search Essentials, Bing/Copilot semantic `<table>` extraction, `Schema.org` JSON-LD, AI crawler `robots.txt` access (`GPTBot`, `OAI-SearchBot`, `PerplexityBot`, `ClaudeBot`, `Googlebot`, `Bingbot`), and Answer-First opening paragraphs.
+   - **1-Second Zero-JS 13-Point Official Google & Microsoft SEO/GEO Auditor**: Audits live URLs or local `.html` files across **6 Indexing Blockers** (HTTP 200, RFC 9309 robots, zero-JS static words, canonical, Google Mobile-First viewport, Schema.org JSON-LD) and **7 Snippet & AI Grounding Signals** (title, single H1, meta description, Bing/Copilot semantic structure, citations, image alt, Answer-First intro).
+   - **Live Official Standards Sync (`sync-standards`)**: Fetches official RSS/Atom feeds directly from Google Search Status Dashboard, Google Search Central Blog, and Microsoft Bing Webmaster Blog and injects the latest official updates into your 30-Day AI Growth Plan.
    - **Red/Green Scorecard (`--card out.svg`), Fix Pack (`--fix-pack fixes.md`) & 30-Day AI Growth Plan (`--growth-plan plan.md`)**: Exports a crisp `1080x1350` visual scorecard, ready-to-paste HTML/JSON-LD/`robots.txt` snippets, and a tailored 30-day SEO/GEO traffic blueprint ready to hand directly to any AI agent.
    - **90-Day Transition Rank Cooldown Lock (`lock` / `locks` / `decide-lock`)**: Configurable editorial cooldown lock (default 90 days) that prevents impatient title/H1/slug churn while search engines recrawl and evaluate updates.
    - **3,500+ White-Hat Backlink Targets + Live Verification + Official-API Syndication**: Multi-brand discovery, anchor-spam guardrails, GitHub PR status sync, live HTML link verification, and official REST syndication (DEV.to, LinkedIn, Bluesky).
 2. **Zero-Config Local `MCP Server` (`bin/open-seo-mcp`)**:
-   - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `generate_seo_geo_fix_pack`, `generate_seo_geo_growth_plan`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
+   - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `generate_seo_geo_fix_pack`, `generate_seo_geo_growth_plan`, `sync_official_seo_standards`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
 3. **AI Agent `SKILL.md` (`SKILL.md`)**:
    - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
 4. **Chrome Extension (`chrome-extension/`)**:

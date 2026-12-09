@@ -3,7 +3,7 @@ name: open-backlink-kit
 description: Closed-loop zero-JS SEO & GEO 12-point page auditor, shareable Red/Green SVG scorecard, 90-day Transition Rank edit lock, DR 60+ white-hat backlink discovery, live link verification, official-API syndication, and local MCP server.
 ---
 
-# Open Backlink Kit v2.3 - AI Agent Skill
+# Open Backlink Kit v2.4 - AI Agent Skill
 
 Use `open-backlink-kit` (`bin/backlinks.mjs`, `bin/audit-url.mjs`, `bin/syndicate.mjs`, and `bin/open-seo-mcp`) to run a disciplined, evidence-based SEO, GEO (AI Search), and white-hat off-site authority loop for any website.
 
@@ -45,6 +45,7 @@ When connected via `bin/open-seo-mcp`, call:
 - `audit_seo_geo_url`: 12-point SEO/GEO audit + optional SVG scorecard export.
 - `generate_seo_geo_fix_pack`: Generate ready-to-paste HTML/JSON-LD/robots.txt fix snippets + 1-click AI auto-fix prompt (and optional `.md` Fix Pack) for every failing check.
 - `generate_seo_geo_growth_plan`: Generate a tailored 30-Day SEO & GEO Traffic Growth Plan + ready-to-hand-to-AI master prompt (and optional `.md` export).
+- `sync_official_seo_standards`: Fetch live official RSS/Atom updates from Google Search Central and Microsoft Bing Webmaster blogs into the local standards cache.
 - `find_whitehat_backlinks`: Query DR 60+ free white-hat backlink targets by category, type, or keyword.
 - `check_90d_page_lock`: Check, register, unlock, or list 90-day Transition Rank cooldown locks.
 

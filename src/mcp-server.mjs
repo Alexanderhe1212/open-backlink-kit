@@ -17,6 +17,7 @@ import {
   writeGrowthPlanMarkdown,
   writeScorecardSvg,
 } from './seo-geo-audit.mjs';
+import { loadCachedOfficialUpdates, syncOfficialStandards } from './standards-sync.mjs';
 import {
   checkPageLock,
   formatLocksSummaryText,
@@ -42,7 +43,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '2.3.0',
+  version: '2.4.0',
 };
 
 export const MCP_TOOLS = [
@@ -87,7 +88,7 @@ export const MCP_TOOLS = [
   {
     name: 'generate_seo_geo_growth_plan',
     description:
-      'Audit a URL or workspace HTML file and generate a tailored 30-Day SEO & GEO Traffic Growth Plan + ready-to-hand-to-AI execution prompt (Phase 1 technical fixes + 90-day lock, Phase 2 GEO citation & bottom-of-funnel content, Phase 3 DR 60+ white-hat backlinks & indexing).',
+      'Audit a URL or workspace HTML file and generate a tailored 30-Day SEO & GEO Traffic Growth Plan + ready-to-hand-to-AI execution prompt calibrated to official Google Search Essentials and Microsoft Bing/Copilot Webmaster Guidelines (including recently synced official search updates).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -114,6 +115,15 @@ export const MCP_TOOLS = [
         },
       },
       required: ['target'],
+    },
+  },
+  {
+    name: 'sync_official_seo_standards',
+    description:
+      'Fetch live official RSS/Atom feeds from Google Search Status Dashboard, Google Search Central Blog, and Microsoft Bing Webmaster Blog to keep local SEO/GEO growth plans synchronized with the latest official search updates.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
     },
   },
   {
@@ -343,7 +353,9 @@ async function executeMcpTool(name, args, context = {}) {
     const businessGoal = typeof safeArgs.business_goal === 'string' ? safeArgs.business_goal : '';
     const targetAudience = typeof safeArgs.target_audience === 'string' ? safeArgs.target_audience : '';
     const lang = safeArgs.lang === 'zh' ? 'zh' : 'en';
-    const markdown = buildAiGrowthPlanMarkdown(report, { businessGoal, targetAudience, lang });
+    const cachedFeed = loadCachedOfficialUpdates(stateDir);
+    const officialUpdates = cachedFeed?.updates || [];
+    const markdown = buildAiGrowthPlanMarkdown(report, { businessGoal, targetAudience, lang, officialUpdates });
     let growthPlanPath = null;
     const rawOut = safeArgs.growth_plan_output_path || safeArgs.output_path;
     if (rawOut && typeof rawOut === 'string') {
@@ -352,6 +364,7 @@ async function executeMcpTool(name, args, context = {}) {
         businessGoal,
         targetAudience,
         lang,
+        officialUpdates,
       });
     }
     const textOut = growthPlanPath ? `${markdown}\n[OK] 30-Day Growth Plan saved to: ${growthPlanPath}\n` : markdown;
@@ -362,9 +375,26 @@ async function executeMcpTool(name, args, context = {}) {
         score: report.score,
         grade: report.grade,
         failedCount: report.failedCount,
+        blockerFailedCount: report.blockerFailedCount,
+        standardsVersion: report.standardsVersion,
         growthPlanMarkdown: markdown,
         ...(growthPlanPath ? { growthPlanPath } : {}),
       },
+      isError: false,
+    };
+  }
+
+  if (name === 'sync_official_seo_standards') {
+    const synced = await syncOfficialStandards({ stateDir });
+    const lines = [
+      `Official Google & Microsoft SEO/GEO Standards Sync (${synced.standardsVersion})`,
+      `Synced at: ${synced.syncedAt} | Fetched ${synced.updates.length} latest official update(s):`,
+      '',
+      ...synced.updates.map((u, idx) => `${idx + 1}. [${u.vendor} · ${u.publishedAt || 'recent'}] ${u.title} -> ${u.url}`),
+    ];
+    return {
+      content: [{ type: 'text', text: lines.join('\n') }],
+      structuredContent: synced,
       isError: false,
     };
   }

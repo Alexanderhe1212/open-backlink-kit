@@ -42,6 +42,7 @@ import {
   writeGrowthPlanMarkdown,
   writeScorecardSvg,
 } from '../src/seo-geo-audit.mjs';
+import { loadCachedOfficialUpdates, syncOfficialStandards } from '../src/standards-sync.mjs';
 import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
 import {
   checkPageLock,
@@ -508,10 +509,12 @@ async function cmdAuditUrl(flags, positional) {
   let growthPlanPath = null;
   const rawGrowthPlan = flags['growth-plan'] || flags.growthPlan;
   if (rawGrowthPlan && typeof rawGrowthPlan === 'string') {
+    const cachedFeed = loadCachedOfficialUpdates(STATE_DIR);
     growthPlanPath = writeGrowthPlanMarkdown(report, rawGrowthPlan, {
       businessGoal: typeof flags.goal === 'string' ? flags.goal : '',
       targetAudience: typeof flags.audience === 'string' ? flags.audience : '',
       lang: flags.lang === 'zh' ? 'zh' : 'en',
+      officialUpdates: cachedFeed?.updates || [],
     });
   }
   if (flags.json) {
@@ -674,15 +677,36 @@ function cmdLocks(flags) {
   console.log(formatLocksSummaryText(summary));
 }
 
+async function cmdSyncStandards(flags) {
+  const synced = await syncOfficialStandards({ stateDir: STATE_DIR });
+  if (flags.json) {
+    console.log(JSON.stringify(synced, null, 2));
+    return;
+  }
+  console.log(`=== Official Google & Microsoft SEO/GEO Standards Sync (${synced.standardsVersion}) ===`);
+  console.log(`Synced at: ${synced.syncedAt} | Cached ${synced.updates.length} official update(s) in ${STATE_DIR}/official-standards-feed.json\n`);
+  for (const s of synced.sources) {
+    console.log(`- [${s.ok ? 'OK' : 'WARN'}] ${s.vendor} (${s.id}): ${s.count} items${s.ok ? '' : ` (${s.error || `HTTP ${s.status}`})`}`);
+  }
+  if (synced.updates.length) {
+    console.log('\nLatest Official Updates:');
+    synced.updates.slice(0, 6).forEach((u, i) => {
+      console.log(`${i + 1}. [${u.vendor} · ${u.publishedAt || 'recent'}] ${u.title}`);
+      console.log(`   ${u.url}`);
+    });
+  }
+}
+
 export async function runBacklinksCli(argv = process.argv.slice(2)) {
   const [cmd, ...rest] = argv;
   const { flags, positional } = parseFlags(rest);
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
-    console.log('Usage: backlinks <audit-url|lock|decide-lock|locks|init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
+    console.log('Usage: backlinks <audit-url|sync-standards|lock|decide-lock|locks|init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
     console.log('Tip:   Free no-login SPF/DKIM/DMARC & email deliverability tools -> https://buyernova.com/tools');
     return;
   }
   if (cmd === 'audit-url') await cmdAuditUrl(flags, positional);
+  else if (cmd === 'sync-standards') await cmdSyncStandards(flags);
   else if (cmd === 'lock') cmdLock(flags, positional);
   else if (cmd === 'decide-lock') cmdDecideLock(flags, positional);
   else if (cmd === 'locks') cmdLocks(flags);

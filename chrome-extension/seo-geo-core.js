@@ -1,7 +1,14 @@
 /**
- * Open Backlink Kit v2.0 - Shared Pure 12-Point SEO & GEO Scoring Core
+ * Open Backlink Kit v2.4 - Shared Pure 13-Point Official Google & Microsoft SEO/GEO Core
+ * Calibrated to Google Search Essentials, Google Mobile-First Indexing,
+ * Microsoft Bing/Copilot Webmaster Guidelines, RFC 9309, and W3C WAI.
  * Zero dependencies, zero Node/Browser globals. Shared by CLI, MCP Server, and Chrome Extension.
  */
+import {
+  CHECK_STANDARDS,
+  OFFICIAL_STANDARDS_VERIFIED_DATE,
+  OFFICIAL_STANDARDS_VERSION,
+} from './official-standards.js';
 
 export const AI_AND_SEARCH_BOTS = [
   'Googlebot',
@@ -655,18 +662,21 @@ export function evaluateSeoGeoCore({
     wordsFix = `Render core copy in static server HTML (found ${staticWords} words; need >=300 so AI crawlers without JS can index it).`;
   }
 
-  // 7. Semantic <table> present (requires actual <tr> and <th> header cells) (8 pts)
+  // 7. Semantic Structure (<table> with <th> OR >=2 <h2> headings + structured <ul>/<ol>/<dl>) (6 pts)
   const tables = [...visibleBodyHtml.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)];
   const tablesWithRows = tables.filter((m) => /<tr\b/i.test(m[1]) && /<(th|td)\b/i.test(m[1]));
   const tablesWithTh = tablesWithRows.filter((m) => /<th\b/i.test(m[1]));
-  const tablePassed = !rawFetchFailed && tablesWithTh.length >= 1;
+  const h2Count = (visibleBodyHtml.match(/<h2\b[^>]*>/gi) || []).length;
+  const structuredLists = (visibleBodyHtml.match(/<(ul|ol|dl)\b[^>]*>[\s\S]*?<(li|dt)\b/gi) || []).length;
+  const hasSemanticHierarchy = h2Count >= 2 && structuredLists >= 1;
+  const tablePassed = !rawFetchFailed && (tablesWithTh.length >= 1 || hasSemanticHierarchy);
   let tableFix = 'OK';
   if (rawFetchFailed) {
-    tableFix = 'Raw HTTP fetch unavailable; verify static <table> over HTTP.';
-  } else if (tablesWithRows.length === 0) {
-    tableFix = 'Add a semantic <table> (<thead>/<th>/<tbody>) comparing specs, benchmarks, or key takeaways for Bing/Copilot grounding.';
-  } else if (tablesWithTh.length === 0) {
-    tableFix = 'Add <th> column header cells inside <thead> so search and AI parsers extract structured rows accurately.';
+    tableFix = 'Raw HTTP fetch unavailable; verify semantic structure over HTTP.';
+  } else if (tablesWithRows.length > 0 && tablesWithTh.length === 0) {
+    tableFix = 'Add <th> column header cells inside <thead> so Bing/Copilot and Google extract table rows accurately.';
+  } else if (!tablePassed) {
+    tableFix = 'Add a semantic <table> (<thead>/<th>) for specs/comparisons, or clear <h2> sections with structured <ul>/<ol> lists for Bing/Copilot grounding.';
   }
 
   // 8. Schema.org JSON-LD present (10 pts)
@@ -781,23 +791,39 @@ export function evaluateSeoGeoCore({
     robotsFix = `Allow ${robotsEval.blockedBots.join(', ')} in /robots.txt so AI search and grounding engines can cite your page.`;
   }
 
-  // 12. Answer-First opening paragraph length (40-100 words after H1) (8 pts)
+  // 12. Answer-First opening paragraph length (25-120 words after H1) (6 pts)
   const intro = findAnswerFirstParagraph(visibleBodyHtml);
-  const introPassed = !rawFetchFailed && intro.foundH1 && intro.words >= 40 && intro.words <= 100;
+  const introPassed = !rawFetchFailed && intro.foundH1 && intro.words >= 25 && intro.words <= 120;
   let introFix = 'OK';
   if (rawFetchFailed) {
     introFix = 'Raw HTTP fetch unavailable; verify opening paragraph over HTTP.';
   } else if (!intro.foundH1) {
-    introFix = 'Add an <h1> followed immediately by a 40-100 word Answer-First summary <p>.';
+    introFix = 'Add an <h1> followed immediately by a 25-120 word Answer-First summary <p>.';
   } else if (intro.words === 0) {
-    introFix = 'Place a 40-100 word direct-answer <p> paragraph right after <h1> for AI citation extraction.';
-  } else if (intro.words < 40) {
-    introFix = `Expand opening <p> after <h1> from ${intro.words} to 40-100 words so it stands alone as a citable answer.`;
-  } else if (intro.words > 100) {
-    introFix = `Tighten opening <p> after <h1> from ${intro.words} to 40-100 words; split supporting details into a second paragraph.`;
+    introFix = 'Place a 25-120 word direct-answer <p> paragraph right after <h1> for Google AI Overviews and Copilot extraction.';
+  } else if (intro.words < 25) {
+    introFix = `Expand opening <p> after <h1> from ${intro.words} to 25-120 words so it stands alone as a citable answer.`;
+  } else if (intro.words > 120) {
+    introFix = `Tighten opening <p> after <h1> from ${intro.words} to 25-120 words; split supporting details into a second paragraph.`;
   }
 
-  const checks = [
+  // 13. Mobile-First Indexing Viewport (<meta name="viewport" content="width=device-width...">) (6 pts)
+  const viewportMeta = headMetas.find((a) => String(a.name || '').toLowerCase() === 'viewport');
+  const viewportContent = viewportMeta ? String(viewportMeta.content || '').trim() : '';
+  const viewportPassed = !rawFetchFailed && /width\s*=\s*device-width/i.test(viewportContent);
+  let viewportValue = rawFetchFailed
+    ? 'Unverified'
+    : (viewportPassed ? 'device-width OK' : (viewportContent ? 'Non-responsive' : 'Missing'));
+  let viewportFix = 'OK';
+  if (rawFetchFailed) {
+    viewportFix = 'Raw HTTP fetch unavailable; verify <meta name="viewport"> over HTTP.';
+  } else if (!viewportContent) {
+    viewportFix = 'Add <meta name="viewport" content="width=device-width, initial-scale=1"> in <head> for Google Mobile-First Indexing.';
+  } else if (!viewportPassed) {
+    viewportFix = 'Set width=device-width in <meta name="viewport"> so mobile search crawlers render the page cleanly.';
+  }
+
+  const rawChecks = [
     {
       number: 1,
       id: 'http_status',
@@ -837,8 +863,8 @@ export function evaluateSeoGeoCore({
       id: 'meta_description',
       label: 'Meta Description (70-160 chars)',
       passed: metaDescPassed,
-      weight: 8,
-      earned: metaDescPassed ? 8 : 0,
+      weight: 6,
+      earned: metaDescPassed ? 6 : 0,
       value: rawFetchFailed ? 'Unverified' : (metaDesc ? `${metaDescLen} weighted chars` : 'Missing'),
       fix: metaDescFix,
     },
@@ -865,15 +891,17 @@ export function evaluateSeoGeoCore({
     {
       number: 7,
       id: 'semantic_table',
-      label: 'Semantic <table> (Bing/Copilot)',
+      label: 'Semantic Structure (Bing/Copilot)',
       passed: tablePassed,
-      weight: 8,
-      earned: tablePassed ? 8 : 0,
+      weight: 6,
+      earned: tablePassed ? 6 : 0,
       value: rawFetchFailed
         ? 'Unverified'
-        : (tablePassed
+        : (tablesWithTh.length >= 1
           ? `${tablesWithTh.length} structured table(s)`
-          : (tablesWithRows.length > 0 ? 'Missing <th> headers' : '0 tables')),
+          : (hasSemanticHierarchy
+            ? `${h2Count} <h2> + ${structuredLists} list(s)`
+            : (tablesWithRows.length > 0 ? 'Missing <th> headers' : 'Flat text'))),
       fix: tableFix,
     },
     {
@@ -895,8 +923,8 @@ export function evaluateSeoGeoCore({
       id: 'citations_links',
       label: 'Internal & External Citations',
       passed: linksPassed,
-      weight: 8,
-      earned: linksPassed ? 8 : 0,
+      weight: 6,
+      earned: linksPassed ? 6 : 0,
       value: rawFetchFailed ? 'Unverified' : `${linksInfo.internalCount} int / ${linksInfo.externalCount} ext`,
       fix: linksFix,
     },
@@ -917,26 +945,49 @@ export function evaluateSeoGeoCore({
       id: 'ai_crawler_robots',
       label: 'AI & Search Crawler Access',
       passed: robotsPassed,
-      weight: 8,
-      earned: robotsPassed ? 8 : 0,
+      weight: 10,
+      earned: robotsPassed ? 10 : 0,
       value: robotsValue,
       fix: robotsFix,
     },
     {
       number: 12,
       id: 'answer_first_intro',
-      label: 'Answer-First Intro (40-100w)',
+      label: 'Answer-First Intro (25-120w)',
       passed: introPassed,
-      weight: 8,
-      earned: introPassed ? 8 : 0,
+      weight: 6,
+      earned: introPassed ? 6 : 0,
       value: rawFetchFailed ? 'Unverified' : (intro.foundH1 ? `${intro.words} words after H1` : 'No H1 anchor'),
       fix: introFix,
     },
+    {
+      number: 13,
+      id: 'mobile_viewport',
+      label: 'Mobile-First Viewport',
+      passed: viewportPassed,
+      weight: 6,
+      earned: viewportPassed ? 6 : 0,
+      value: viewportValue,
+      fix: viewportFix,
+    },
   ];
+
+  const checks = rawChecks.map((c) => {
+    const std = CHECK_STANDARDS[c.id] || {};
+    return {
+      ...c,
+      tier: std.tier || 'geo',
+      standard: std.authority || 'Google Search Essentials & Bing Webmaster Guidelines',
+      standardUrl: std.url || 'https://developers.google.com/search/docs/essentials',
+    };
+  });
 
   const score = checks.reduce((sum, c) => sum + c.earned, 0);
   const passedCount = checks.filter((c) => c.passed).length;
   const failedCount = checks.length - passedCount;
+  const blockerChecks = checks.filter((c) => c.tier === 'blocker');
+  const blockerCount = blockerChecks.length;
+  const blockerFailedCount = blockerChecks.filter((c) => !c.passed).length;
   const grade = score >= 95 ? 'A+' : (score >= 85 ? 'A' : (score >= 70 ? 'B' : (score >= 50 ? 'C' : 'D')));
 
   const csrRisk = Boolean(
@@ -951,12 +1002,16 @@ export function evaluateSeoGeoCore({
     target: url || '(inline-html)',
     displayTarget: sanitizeUrlForDisplay(url || '(inline-html)'),
     auditedAt: stripXmlIllegalChars(auditedAt),
+    standardsVersion: OFFICIAL_STANDARDS_VERSION,
+    standardsVerifiedDate: OFFICIAL_STANDARDS_VERIFIED_DATE,
     score,
     maxScore: 100,
     grade,
     passedCount,
     failedCount,
     totalChecks: checks.length,
+    blockerCount,
+    blockerFailedCount,
     rawFetchFailed: Boolean(rawFetchFailed),
     staticWords,
     domWords,

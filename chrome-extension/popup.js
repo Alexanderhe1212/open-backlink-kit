@@ -305,36 +305,41 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.fillText(`GRADE ${report.grade}`, 907, 196);
 
   report.checks.forEach((c, idx) => {
-    const y = 268 + idx * 82;
+    const y = 262 + idx * 76;
     const isPass = c.passed;
 
-    drawRoundedRect(ctx, 48, y, 984, 70, 12);
+    drawRoundedRect(ctx, 48, y, 984, 66, 12);
     ctx.fillStyle = isPass ? '#0B221A' : '#241014';
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = isPass ? '#14532D' : '#7F1D1D';
     ctx.stroke();
 
-    drawRoundedRect(ctx, 64, y + 17, 76, 36, 8);
+    drawRoundedRect(ctx, 64, y + 15, 76, 36, 8);
     ctx.fillStyle = isPass ? '#10B981' : '#EF4444';
     ctx.fill();
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#06111C';
     ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(isPass ? 'PASS' : 'FAIL', 102, y + 41);
+    ctx.fillText(isPass ? 'PASS' : 'FAIL', 102, y + 39);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#F8FAFC';
-    ctx.font = '700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.font = '700 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     const numStr = String(c.number).padStart(2, '0');
-    ctx.fillText(`#${numStr}  ${truncateText(c.label, 40)}`, 160, y + 31);
+    ctx.fillText(`#${numStr}  ${truncateText(c.label, 40)}`, 160, y + 29);
 
     ctx.fillStyle = isPass ? '#86EFAC' : '#FCA5A5';
-    ctx.font = '500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(isPass ? `Earned +${c.weight} pts` : truncateText(c.fix, 76), 160, y + 54);
+    ctx.font = '500 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const tierTag = c.tier === 'blocker' ? '[BLOCKER]' : '[GEO]';
+    ctx.fillText(
+      isPass ? `${tierTag} Earned +${c.weight} pts` : `${tierTag} ${truncateText(c.fix, 70)}`,
+      160,
+      y + 51,
+    );
 
-    drawRoundedRect(ctx, 788, y + 16, 228, 38, 8);
+    drawRoundedRect(ctx, 788, y + 14, 228, 38, 8);
     ctx.fillStyle = '#0F172A';
     ctx.fill();
     ctx.lineWidth = 1;
@@ -344,7 +349,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#E2E8F0';
     ctx.font = '600 14px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(truncateText(c.value, 26), 902, y + 40);
+    ctx.fillText(truncateText(c.value, 26), 902, y + 38);
   });
 
   ctx.beginPath();
@@ -357,7 +362,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v2.3 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v2.4 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -449,7 +454,13 @@ function initPopupUi() {
     latestReport = report;
     latestAuthFallback = Boolean(usedSessionAuthFallback);
     targetUrlEl.textContent = report.displayTarget || sanitizeUrlForDisplay(report.target);
-    summaryLineEl.textContent = `Passed ${report.passedCount}/${report.totalChecks} signals (Grade ${report.grade})`;
+    summaryLineEl.textContent = report.blockerFailedCount > 0
+      ? (uiLang === 'zh'
+        ? `通过 ${report.passedCount}/${report.totalChecks} · ⚠️ ${report.blockerFailedCount} 项收录红线失败`
+        : `Passed ${report.passedCount}/${report.totalChecks} · ${report.blockerFailedCount} Indexing Blocker(s)`)
+      : (uiLang === 'zh'
+        ? `通过 ${report.passedCount}/${report.totalChecks} 项官方信号 (等级 ${report.grade})`
+        : `Passed ${report.passedCount}/${report.totalChecks} signals (Grade ${report.grade})`);
 
     scoreValueEl.textContent = String(report.score);
     scoreSubEl.textContent = `GRADE ${report.grade}`;
@@ -512,7 +523,10 @@ function initPopupUi() {
 
         const fixTxt = document.createElement('div');
         fixTxt.className = 'check-fix-text';
-        fixTxt.textContent = c.fix;
+        const tierPrefix = c.tier === 'blocker'
+          ? (uiLang === 'zh' ? '[收录红线] ' : '[BLOCKER] ')
+          : '[GEO] ';
+        fixTxt.textContent = `${tierPrefix}${c.fix} (${c.standard || 'Google & Bing Official'})`;
 
         const drawer = document.createElement('div');
         drawer.className = 'fix-drawer hidden';

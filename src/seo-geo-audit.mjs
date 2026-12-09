@@ -229,7 +229,7 @@ export function renderScorecardSvg(report) {
   const grade = escapeXml(report?.grade || 'C');
 
   const rowsSvg = (report?.checks || []).map((c, idx) => {
-    const y = 268 + idx * 82;
+    const y = 262 + idx * 76;
     const isPass = Boolean(c.passed);
     const rowStroke = isPass ? '#14532D' : '#7F1D1D';
     const rowFill = isPass ? '#0B221A' : '#241014';
@@ -239,19 +239,20 @@ export function renderScorecardSvg(report) {
     const labelStr = escapeXml(truncateDisplay(c.label, 42));
     const valueStr = escapeXml(truncateDisplay(c.value, 32));
     const weightVal = Math.max(0, Math.round(Number(c.weight) || 0));
+    const tierTag = c.tier === 'blocker' ? '[BLOCKER]' : '[GEO]';
     const subline = isPass
-      ? `Earned +${weightVal} pts`
-      : truncateDisplay(c.fix, 84);
+      ? `${tierTag} Earned +${weightVal} pts (${truncateDisplay(c.standard || 'Official Standard', 48)})`
+      : `${tierTag} ${truncateDisplay(c.fix, 76)}`;
 
     return [
       `  <g transform="translate(48, ${y})">`,
-      `    <rect x="0" y="0" width="984" height="70" rx="12" fill="${rowFill}" stroke="${rowStroke}" stroke-width="1.5" />`,
-      `    <rect x="16" y="17" width="76" height="36" rx="8" fill="${badgeFill}" />`,
-      `    <text x="54" y="41" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">${badgeText}</text>`,
-      `    <text x="112" y="31" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">#${numStr}  ${labelStr}</text>`,
-      `    <text x="112" y="54" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="${isPass ? '#86EFAC' : '#FCA5A5'}">${escapeXml(subline)}</text>`,
-      `    <rect x="740" y="16" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />`,
-      `    <text x="854" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#E2E8F0">${valueStr}</text>`,
+      `    <rect x="0" y="0" width="984" height="66" rx="12" fill="${rowFill}" stroke="${rowStroke}" stroke-width="1.5" />`,
+      `    <rect x="16" y="15" width="76" height="36" rx="8" fill="${badgeFill}" />`,
+      `    <text x="54" y="39" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#06111C">${badgeText}</text>`,
+      `    <text x="112" y="29" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F8FAFC">#${numStr}  ${labelStr}</text>`,
+      `    <text x="112" y="51" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="${isPass ? '#86EFAC' : '#FCA5A5'}">${escapeXml(subline)}</text>`,
+      `    <rect x="740" y="14" width="228" height="38" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1" />`,
+      `    <text x="854" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14.5" font-weight="600" fill="#E2E8F0">${valueStr}</text>`,
       `  </g>`,
     ].join('\n');
   }).join('\n');
@@ -275,7 +276,7 @@ export function renderScorecardSvg(report) {
     rowsSvg,
     `  <g transform="translate(48, 1264)">`,
     `    <line x1="0" y1="0" x2="984" y2="0" stroke="#1E293B" stroke-width="2" />`,
-    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.3 · Free tools at buyernova.com/tools</text>`,
+    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.4 · Free tools at buyernova.com/tools</text>`,
     `  </g>`,
     `</svg>`,
     '',
@@ -323,6 +324,7 @@ export function writeGrowthPlanMarkdown(report, outputPath, opts = {}) {
     businessGoal: opts.businessGoal,
     targetAudience: opts.targetAudience,
     lang: opts.lang,
+    officialUpdates: opts.officialUpdates,
   });
   fs.writeFileSync(resolved, md, 'utf8');
   return resolved;

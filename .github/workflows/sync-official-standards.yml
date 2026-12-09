@@ -1,0 +1,21 @@
+name: Weekly Official Google & Bing Standards Check
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+jobs:
+  check-official-feeds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sync latest official Google Search Central and Microsoft Bing Webmaster feeds
+        run: node bin/backlinks.mjs sync-standards --json

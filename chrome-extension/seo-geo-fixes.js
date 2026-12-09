@@ -1,10 +1,16 @@
 /**
- * Shared SEO & GEO Actionable Fix + 30-Day AI Growth Plan Generator (v2.2.0)
+ * Shared SEO & GEO Actionable Fix + Official Google/Bing 30-Day AI Growth Plan Generator (v2.4.0)
  * Generates ready-to-paste HTML / JSON-LD / robots.txt snippets,
  * a 1-click AI Auto-Fix Prompt, a downloadable Fix Pack (.md),
- * and a 30-Day SEO/GEO Traffic Growth Blueprint ready to hand to any AI Agent.
+ * and a 30-Day SEO/GEO Traffic Growth Blueprint aligned with Google Search Essentials
+ * and Microsoft Bing/Copilot Webmaster Guidelines.
  * Zero dependencies; runs identically in Chrome Extension MV3 and Node.js.
  */
+import {
+  OFFICIAL_CORE_PRINCIPLES,
+  OFFICIAL_STANDARDS_VERIFIED_DATE,
+  OFFICIAL_STANDARDS_VERSION,
+} from './official-standards.js';
 
 function escapeHtmlAttr(str = '') {
   return String(str)
@@ -136,8 +142,14 @@ export function buildCheckFixSnippet(check, report = {}) {
     case 'answer_first_intro':
       return {
         language: 'html',
-        howToApply: 'Place a crisp 40-100 word direct-answer summary paragraph immediately below <h1> so Google AI Overviews and LLMs can quote it cleanly.',
-        code: `<p class="quick-answer">\n  <strong>Direct answer:</strong> State the core conclusion, verified threshold, or decision criteria in 2 to 3 concrete sentences (40 to 100 words total) right below your H1 heading before diving into details.\n</p>`,
+        howToApply: 'Place a crisp 25-120 word direct-answer summary paragraph immediately below <h1> so Google AI Overviews and Bing/Copilot can quote it cleanly.',
+        code: `<p class="quick-answer">\n  <strong>Direct answer:</strong> State the core conclusion, verified threshold, or decision criteria in 2 to 3 concrete sentences (25 to 120 words total) right below your H1 heading before diving into details.\n</p>`,
+      };
+    case 'mobile_viewport':
+      return {
+        language: 'html',
+        howToApply: 'Insert this responsive viewport meta tag inside <head> to satisfy Google Mobile-First Indexing and Bing mobile rendering.',
+        code: `<meta name="viewport" content="width=device-width, initial-scale=1" />`,
       };
     default:
       return {
@@ -215,7 +227,7 @@ export function buildFixPackMarkdown(report) {
     ``,
     `- **Score**: ${report.score}/100 (Grade ${report.grade}) · **Passed**: ${report.passedCount}/${report.totalChecks}`,
     `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
-    `- **Toolkit**: open-backlink-kit v2.3 (GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
+    `- **Toolkit**: open-backlink-kit v2.4 (Standards ${report.standardsVersion || OFFICIAL_STANDARDS_VERSION} | GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
     ``,
     `---`,
     ``,
@@ -269,27 +281,46 @@ export function buildAiGrowthPlanMarkdown(report, opts = {}) {
   const hasSchemaGap = failed.some((f) => f.id === 'schema_json_ld');
   const hasTableGap = failed.some((f) => f.id === 'semantic_table');
   const hasRobotsGap = failed.some((f) => f.id === 'ai_crawler_robots');
+  const failedBlockers = failed.filter((f) => f.tier === 'blocker');
+  const officialUpdates = Array.isArray(opts.officialUpdates) ? opts.officialUpdates.slice(0, 5) : [];
+  const stdVer = report.standardsVersion || OFFICIAL_STANDARDS_VERSION;
+  const stdDate = report.standardsVerifiedDate || OFFICIAL_STANDARDS_VERIFIED_DATE;
 
   if (lang === 'zh') {
     const zhFailingBullets = failed.length
-      ? failed.map((f) => `- 修复 #${String(f.number).padStart(2, '0')} **${f.label}** (当前：\`${f.value}\`)：${f.fix}`)
-      : ['- 当前页面 12 项 SEO & GEO 技术信号已全部满分通过 (100/100)，请直接进入第 2 阶段高转化内容扩张与第 3 阶段白帽外链建设。'];
+      ? failed.map((f) => `- [${f.tier === 'blocker' ? '收录红线' : 'GEO信号'}] 修复 #${String(f.number).padStart(2, '0')} **${f.label}** (当前：\`${f.value}\` | 依据：${f.standard || 'Google & Bing 官方规范'})：${f.fix}`)
+      : ['- 当前页面 13 项 Google & Microsoft 官方 SEO/GEO 信号已全部满分通过 (100/100)，请直接进入第 2 阶段高转化内容扩张与第 3 阶段白帽外链建设。'];
 
-    const zhPriority = hasCsrRisk
-      ? '最高优先级：服务端静态 HTML 可读词数不足 (<300 词或存在 JS 渲染断层)。先开启 SSR/SSG 预渲染，再发新页面，确保 Googlebot、Bingbot、GPTBot、PerplexityBot、ClaudeBot 零 JS 直接读懂正文。'
-      : hasRobotsGap
-        ? '最高优先级：robots 规则拦截了搜索或 AI 爬虫。先放行 robots.txt 与 meta robots，否则新内容无法被收录和引用。'
-        : hasSchemaGap || hasTableGap
-          ? '高优先级：补齐 Schema.org JSON-LD 与语义 HTML <table> 对比表，打通 Google 富媒体摘要与 Bing/Copilot/AI 搜索引用。'
-          : '技术地基优秀：当前页面静态 SEO/GEO 信号健康，建议把 80% 精力投入底漏斗对比页、原创基准数据页与 DR 60+ 白帽外链。';
+    const zhPriority = failedBlockers.length > 0
+      ? `最高优先级（检出 ${failedBlockers.length} 项 Google/Bing 收录硬红线失败）：必须先清零收录阻塞（${failedBlockers.map((b) => b.label).join('、')}），在收录阻塞修完前暂缓批量发新文或投外链。`
+      : hasCsrRisk
+        ? '最高优先级：服务端静态 HTML 可读词数不足 (<300 词或存在 JS 渲染断层)。先开启 SSR/SSG 预渲染，再发新页面。'
+        : hasRobotsGap
+          ? '最高优先级：robots 规则拦截了搜索或 AI 爬虫。先放行 robots.txt 与 meta robots，否则新内容无法被收录和引用。'
+          : hasSchemaGap || hasTableGap
+            ? '高优先级：补齐 Schema.org JSON-LD 与语义 HTML 结构，打通 Google 富媒体摘要与 Bing/Copilot/AI 搜索引用。'
+            : '技术地基优秀：当前页面已完全通过 Google & Bing 收录红线，建议把 80% 精力投入底漏斗对比页、原创基准数据页与 DR 60+ 白帽外链。';
+
+    const zhOfficialFeedBlock = officialUpdates.length
+      ? [
+          ``,
+          `## 近期同步的 Google & Microsoft 官方动态`,
+          ...officialUpdates.map((u) => `- [${u.vendor} · ${u.publishedAt || stdDate}] ${u.title} (${u.url})`),
+        ]
+      : [];
 
     return [
       `# 30 天 SEO & GEO 流量增长执行方案：${host}`,
       ``,
       `- **体检网址**：${pageUrl}`,
-      `- **当前得分**：${report.score}/100 (等级 ${report.grade} | 通过 ${report.passedCount}/${report.totalChecks} 项)`,
+      `- **当前得分**：${report.score}/100 (等级 ${report.grade} | 通过 ${report.passedCount}/${report.totalChecks} 项 | 收录红线失败：${failedBlockers.length} 项)`,
+      `- **对齐官方标准**：Google Search Essentials + Microsoft Bing/Copilot Guidelines (${stdVer}，核验于 ${stdDate})`,
       `- **生成时间**：${report.auditedAt || new Date().toISOString()}`,
       `- **核心诊断**：${zhPriority}`,
+      ``,
+      `### 官方核心准则（已内嵌至本方案）`,
+      ...OFFICIAL_CORE_PRINCIPLES.zh.map((p) => `- ${p}`),
+      ...zhOfficialFeedBlock,
       ``,
       `---`,
       ``,
@@ -345,24 +376,39 @@ export function buildAiGrowthPlanMarkdown(report, opts = {}) {
   }
 
   const failingBullets = failed.length
-    ? failed.map((f) => `- Fix #${String(f.number).padStart(2, '0')} **${f.label}** (Observed: \`${f.value}\`): ${f.fix}`)
-    : ['- All 12 technical & GEO checks on this URL already pass (100/100). Focus immediately on Phase 2 content expansion and Phase 3 white-hat backlinks.'];
+    ? failed.map((f) => `- [${f.tier === 'blocker' ? 'INDEXING BLOCKER' : 'GEO SIGNAL'}] Fix #${String(f.number).padStart(2, '0')} **${f.label}** (Observed: \`${f.value}\` | Standard: ${f.standard || 'Google & Bing Official'}): ${f.fix}`)
+    : ['- All 13 official Google & Microsoft SEO/GEO checks on this URL already pass (100/100). Focus immediately on Phase 2 content expansion and Phase 3 white-hat backlinks.'];
 
-  const priorityNote = hasCsrRisk
-    ? 'CRITICAL PRIORITY: Server-side HTML lacks readable text (<300 static words or CSR hydration gap). Enable SSR/SSG pre-rendering before publishing new pages so Googlebot, Bingbot, GPTBot, PerplexityBot, and ClaudeBot can read your copy.'
-    : hasRobotsGap
-      ? 'CRITICAL PRIORITY: Search or AI crawlers are currently blocked by robots directives. Unblock robots.txt / meta robots first so new content can be indexed and cited.'
-      : hasSchemaGap || hasTableGap
-        ? 'HIGH PRIORITY: Add Schema.org JSON-LD and semantic HTML <table> specs to unlock Google rich snippets and Bing/Copilot/AI Overview citations.'
-        : 'STRONG TECHNICAL BASE: Your audited page has clean static SEO/GEO signals. Shift 80% of effort to bottom-of-funnel pages, original data hubs, and DR 60+ white-hat backlinks.';
+  const priorityNote = failedBlockers.length > 0
+    ? `CRITICAL PRIORITY (${failedBlockers.length} Google/Bing Indexing Blocker(s) Detected): Fix ${failedBlockers.map((b) => b.label).join(', ')} FIRST before publishing new articles or building backlinks.`
+    : hasCsrRisk
+      ? 'CRITICAL PRIORITY: Server-side HTML lacks readable text (<300 static words or CSR hydration gap). Enable SSR/SSG pre-rendering before publishing new pages.'
+      : hasRobotsGap
+        ? 'CRITICAL PRIORITY: Search or AI crawlers are currently blocked by robots directives. Unblock robots.txt / meta robots first so new content can be indexed and cited.'
+        : hasSchemaGap || hasTableGap
+          ? 'HIGH PRIORITY: Add Schema.org JSON-LD and semantic HTML structure to unlock Google rich snippets and Bing/Copilot/AI Overview citations.'
+          : 'STRONG TECHNICAL BASE: Your audited page passes all Google & Bing indexing requirements. Shift 80% of effort to bottom-of-funnel pages, original data hubs, and DR 60+ white-hat backlinks.';
+
+  const enOfficialFeedBlock = officialUpdates.length
+    ? [
+        ``,
+        `## Recently Synced Official Google & Microsoft Updates`,
+        ...officialUpdates.map((u) => `- [${u.vendor} · ${u.publishedAt || stdDate}] ${u.title} (${u.url})`),
+      ]
+    : [];
 
   const lines = [
     `# 30-Day SEO & GEO Traffic Growth Plan: ${host}`,
     ``,
     `- **Audited URL**: ${pageUrl}`,
-    `- **Current Readiness Score**: ${report.score}/100 (Grade ${report.grade} | ${report.passedCount}/${report.totalChecks} checks passed)`,
+    `- **Current Readiness Score**: ${report.score}/100 (Grade ${report.grade} | ${report.passedCount}/${report.totalChecks} passed | Indexing Blockers Failed: ${failedBlockers.length})`,
+    `- **Official Standards Baseline**: Google Search Essentials + Microsoft Bing/Copilot Guidelines (${stdVer}, verified ${stdDate})`,
     `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
     `- **Diagnosis**: ${priorityNote}`,
+    ``,
+    `### Official Google & Microsoft Core Principles`,
+    ...OFFICIAL_CORE_PRINCIPLES.en.map((p) => `- ${p}`),
+    ...enOfficialFeedBlock,
     ``,
     `---`,
     ``,

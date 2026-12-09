@@ -1,6 +1,6 @@
 {
   "name": "open-backlink-kit",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit: 12-point zero-JS page auditor, shareable Red/Green SVG scorecard, 90-day Transition Rank lock, local stdio MCP server, AI Agent Skill, and Chrome Extension.",
   "type": "module",
   "license": "MIT",

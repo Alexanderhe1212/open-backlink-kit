@@ -30,7 +30,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     });
     assert.equal(initRes.result.protocolVersion, '2024-11-05');
     assert.equal(initRes.result.serverInfo.name, 'open-backlink-kit');
-    assert.equal(initRes.result.serverInfo.version, '2.3.0');
+    assert.equal(initRes.result.serverInfo.version, '2.4.0');
 
     // Notifications without id must return null
     const notifRes = await handleMcpMessage({
@@ -49,6 +49,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
       'audit_seo_geo_url',
       'generate_seo_geo_fix_pack',
       'generate_seo_geo_growth_plan',
+      'sync_official_seo_standards',
       'find_whitehat_backlinks',
       'check_90d_page_lock',
     ]);
@@ -248,7 +249,7 @@ test('bin/open-seo-mcp stdio process enforces initialize before tools/list and c
     assert.equal(responses[0].id, 10);
     assert.equal(responses[0].result.protocolVersion, '2025-03-26');
     assert.equal(responses[1].id, 11);
-    assert.equal(responses[1].result.tools.length, 5);
+    assert.equal(responses[1].result.tools.length, 6);
   } finally {
     child.kill();
     fs.rmSync(tmpState, { recursive: true, force: true });
