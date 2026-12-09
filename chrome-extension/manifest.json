@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "SEO & GEO One-Click Auditor",
+  "version": "2.0.0",
+  "description": "Instant 12-point SEO and AI Search (GEO) page audit comparing live DOM vs raw server HTML, with 1-click Red/Green PNG scorecard export.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SEO & GEO One-Click Auditor",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

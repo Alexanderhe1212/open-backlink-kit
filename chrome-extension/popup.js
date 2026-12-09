@@ -1,0 +1,558 @@
+/**
+ * SEO & GEO One-Click Auditor (Manifest V3 Popup)
+ * Maintained by BuyerNova (https://buyernova.com/tools) | MIT License
+ * Zero external dependencies. Shares scoring core with CLI & MCP Server.
+ */
+import {
+  AI_AND_SEARCH_BOTS,
+  countWords,
+  evaluateRobotsTxtForBots,
+  evaluateSeoGeoCore,
+  sanitizeUrlForDisplay,
+  weightedCharLength,
+} from './seo-geo-core.js';
+
+export {
+  AI_AND_SEARCH_BOTS as AI_BOTS,
+  countWords,
+  evaluateRobotsTxtForBots as evaluateRobotsTxt,
+  sanitizeUrlForDisplay,
+  weightedCharLength as weightedLength,
+};
+
+export function auditPageSnapshot(snapshot) {
+  return evaluateSeoGeoCore({
+    html: snapshot?.rawHtml || '',
+    url: snapshot?.url || '',
+    status: Number(snapshot?.status) || 0,
+    reachable: Boolean(snapshot?.reachable),
+    isLocalFile: false,
+    contentType: snapshot?.contentType ?? 'text/html',
+    robotsTxt: snapshot?.robotsTxt || '',
+    robotsTxtStatus: snapshot?.robotsTxtStatus !== undefined ? Number(snapshot.robotsTxtStatus) : 200,
+    xRobotsTag: snapshot?.xRobotsTag || '',
+    rawFetchFailed: Boolean(snapshot?.rawFetchFailed),
+    domStats: snapshot?.domStats || null,
+  });
+}
+
+function normalizeHost(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Self-contained function serialized and injected into the active tab via chrome.scripting.
+ * Uses unauthenticated fetch (`credentials: 'omit'`) with active streaming body cap and timeout
+ * so results reflect what search/AI crawlers receive and never stall on streaming responses.
+ */
+export async function collectInPageSnapshot() {
+  const countDomWords = (txt) => {
+    const clean = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return 0;
+    let cjk = 0;
+    let nonCjk = '';
+    for (const ch of clean) {
+      const cp = ch.codePointAt(0) || 0;
+      if (
+        (cp >= 0x2e80 && cp <= 0x9fff) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xff01 && cp <= 0xff60) ||
+        (cp >= 0xac00 && cp <= 0xd7af) ||
+        (cp >= 0x3040 && cp <= 0x30ff)
+      ) {
+        cjk++;
+        nonCjk += ' ';
+      } else {
+        nonCjk += ch;
+      }
+    }
+    const m = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+    return (m ? m.length : 0) + cjk;
+  };
+
+  const readStreamCapped = async (res, maxBytes) => {
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+    if (!reader) {
+      const t = await res.text();
+      return t.slice(0, maxBytes);
+    }
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        break;
+      }
+      chunks.push(value);
+    }
+    const merged = new Uint8Array(chunks.reduce((acc, c) => acc + c.byteLength, 0));
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    return new TextDecoder('utf-8').decode(merged);
+  };
+
+  const domStats = {
+    domTitle: document.title || '',
+    domH1Count: document.querySelectorAll('h1').length,
+    domWords: countDomWords(document.body ? document.body.innerText : ''),
+    domTableCount: document.querySelectorAll('table').length,
+    domJsonLdCount: document.querySelectorAll('script[type="application/ld+json"]').length,
+  };
+
+  let rawHtml = '';
+  let status = 0;
+  let reachable = false;
+  let contentType = '';
+  let xRobotsTag = '';
+  let rawFetchFailed = false;
+  let usedSessionAuthFallback = false;
+
+  if (/^https?:$/i.test(location.protocol)) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      let res = await fetch(location.href, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: ctrl.signal,
+        headers: { Accept: 'text/html,application/xhtml+xml' },
+      });
+      if (res.status === 401 || res.status === 403) {
+        res = await fetch(location.href, {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          signal: ctrl.signal,
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        });
+        usedSessionAuthFallback = true;
+      }
+      status = res.status;
+      reachable = res.status >= 200 && res.status < 300;
+      contentType = res.headers.get('content-type') || '';
+      xRobotsTag = res.headers.get('x-robots-tag') || '';
+      rawHtml = await readStreamCapped(res, 2 * 1024 * 1024);
+    } catch {
+      rawFetchFailed = true;
+      status = 0;
+      reachable = false;
+      rawHtml = '';
+    } finally {
+      clearTimeout(timer);
+    }
+  } else {
+    rawFetchFailed = true;
+  }
+
+  let robotsTxt = '';
+  let robotsTxtStatus = 404;
+  if (/^https?:$/i.test(location.protocol) && !rawFetchFailed) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    try {
+      const robUrl = new URL('/robots.txt', location.origin).href;
+      const robRes = await fetch(robUrl, {
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: ctrl.signal,
+      });
+      robotsTxtStatus = robRes.status;
+      if (robRes.ok) {
+        robotsTxt = await readStreamCapped(robRes, 256 * 1024);
+      }
+    } catch {
+      robotsTxt = '';
+      robotsTxtStatus = 0;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    url: location.href,
+    rawHtml,
+    status,
+    reachable,
+    contentType,
+    xRobotsTag,
+    robotsTxt,
+    robotsTxtStatus,
+    rawFetchFailed,
+    usedSessionAuthFallback,
+    domStats,
+  };
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function truncateText(str, maxChars) {
+  const s = String(str || '').replace(/\s+/g, ' ').trim();
+  return s.length <= maxChars ? s : `${s.slice(0, Math.max(0, maxChars - 3))}...`;
+}
+
+function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
+  const width = 1080;
+  const height = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#090F1D';
+  ctx.fillRect(0, 0, width, height);
+
+  drawRoundedRect(ctx, 20, 20, 1040, 1310, 28);
+  ctx.fillStyle = '#0F172A';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#1E293B';
+  ctx.stroke();
+
+  drawRoundedRect(ctx, 48, 48, 984, 192, 20);
+  ctx.fillStyle = '#1E293B';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#334155';
+  ctx.stroke();
+
+  drawRoundedRect(ctx, 76, 74, 300, 32, 16);
+  ctx.fillStyle = '#0F172A';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#38BDF8';
+  ctx.stroke();
+
+  ctx.fillStyle = '#38BDF8';
+  ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SEO & GEO READINESS SCORECARD', 226, 95);
+
+  const safeTarget = sanitizeUrlForDisplay(report.displayTarget || report.target);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(truncateText(safeTarget, 56), 76, 142);
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '500 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  let ssrLine = `SSR Static HTML Verified (${report.staticWords} static words vs ${report.domWords} DOM words)`;
+  if (report.rawFetchFailed) {
+    ssrLine = 'Raw HTTP Fetch Unavailable (Static checks unverified)';
+  } else if (report.csrRisk) {
+    ssrLine = `CSR Hydration Gap Detected (${report.staticWords} static vs ${report.domWords} DOM words)`;
+  } else if (usedSessionAuthFallback) {
+    ssrLine = `Authenticated Session HTML (${report.staticWords} static words; public bots see 401/403)`;
+  }
+  ctx.fillText(ssrLine, 76, 176);
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '600 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(
+    `Passed ${report.passedCount}/${report.totalChecks} checks  |  Audited ${report.auditedAt.slice(0, 10)}`,
+    76,
+    208,
+  );
+
+  const accent = report.score >= 80 ? '#10B981' : (report.score >= 55 ? '#F59E0B' : '#EF4444');
+  const accentBg = report.score >= 80 ? '#064E3B' : (report.score >= 55 ? '#78350F' : '#7F1D1D');
+  drawRoundedRect(ctx, 806, 72, 202, 144, 18);
+  ctx.fillStyle = accentBg;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = accent;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 54px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(String(report.score), 907, 136);
+
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('OUT OF 100', 907, 164);
+
+  ctx.fillStyle = accent;
+  ctx.font = '800 16px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(`GRADE ${report.grade}`, 907, 196);
+
+  report.checks.forEach((c, idx) => {
+    const y = 268 + idx * 82;
+    const isPass = c.passed;
+
+    drawRoundedRect(ctx, 48, y, 984, 70, 12);
+    ctx.fillStyle = isPass ? '#0B221A' : '#241014';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isPass ? '#14532D' : '#7F1D1D';
+    ctx.stroke();
+
+    drawRoundedRect(ctx, 64, y + 17, 76, 36, 8);
+    ctx.fillStyle = isPass ? '#10B981' : '#EF4444';
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#06111C';
+    ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(isPass ? 'PASS' : 'FAIL', 102, y + 41);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const numStr = String(c.number).padStart(2, '0');
+    ctx.fillText(`#${numStr}  ${truncateText(c.label, 40)}`, 160, y + 31);
+
+    ctx.fillStyle = isPass ? '#86EFAC' : '#FCA5A5';
+    ctx.font = '500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(isPass ? `Earned +${c.weight} pts` : truncateText(c.fix, 76), 160, y + 54);
+
+    drawRoundedRect(ctx, 788, y + 16, 228, 38, 8);
+    ctx.fillStyle = '#0F172A';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#334155';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = '600 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(truncateText(c.value, 26), 902, y + 40);
+  });
+
+  ctx.beginPath();
+  ctx.moveTo(48, 1264);
+  ctx.lineTo(1032, 1264);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#1E293B';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('Audited with open-backlink-kit v2.0 · Free tools at buyernova.com/tools', 540, 1300);
+
+  return canvas.toDataURL('image/png');
+}
+
+function initPopupUi() {
+  const targetUrlEl = document.getElementById('target-url');
+  const summaryLineEl = document.getElementById('summary-line');
+  const hydrationBadgeEl = document.getElementById('hydration-badge');
+  const scoreBoxEl = document.getElementById('score-box');
+  const scoreValueEl = document.getElementById('score-value');
+  const scoreSubEl = document.getElementById('score-sub');
+  const toolbarEl = document.getElementById('toolbar');
+  const checksListEl = document.getElementById('checks-list');
+  const downloadBtn = document.getElementById('download-png-btn');
+  const copyAllBtn = document.getElementById('copy-all-btn');
+  const rerunBtn = document.getElementById('rerun-btn');
+
+  let latestReport = null;
+  let latestAuthFallback = false;
+
+  async function copyTextWithFeedback(text, btn, defaultLabel) {
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied!';
+      setTimeout(() => {
+        btn.textContent = defaultLabel;
+      }, 1400);
+    } catch {
+      btn.textContent = 'Error';
+    }
+  }
+
+  function renderReport(report, usedSessionAuthFallback) {
+    latestReport = report;
+    latestAuthFallback = Boolean(usedSessionAuthFallback);
+    targetUrlEl.textContent = report.displayTarget || sanitizeUrlForDisplay(report.target);
+    summaryLineEl.textContent = `Passed ${report.passedCount}/${report.totalChecks} signals (Grade ${report.grade})`;
+
+    scoreValueEl.textContent = String(report.score);
+    scoreSubEl.textContent = `GRADE ${report.grade}`;
+    scoreBoxEl.className = `score-box ${
+      report.score >= 80 ? 'score-green' : (report.score >= 55 ? 'score-amber' : 'score-red')
+    }`;
+
+    hydrationBadgeEl.classList.remove('hidden', 'hydration-ok', 'hydration-warn');
+    if (report.rawFetchFailed) {
+      hydrationBadgeEl.classList.add('hydration-warn');
+      hydrationBadgeEl.textContent = 'Raw HTTP fetch unavailable (static checks marked unverified)';
+    } else if (usedSessionAuthFallback) {
+      hydrationBadgeEl.classList.add('hydration-warn');
+      hydrationBadgeEl.textContent = 'Auth-gated page (public crawlers see 401/403; audited with session cookies)';
+    } else if (report.csrRisk) {
+      hydrationBadgeEl.classList.add('hydration-warn');
+      hydrationBadgeEl.textContent = `JS-Only Content Risk: ${report.domWords} DOM words vs ${report.staticWords} raw static words`;
+    } else {
+      hydrationBadgeEl.classList.add('hydration-ok');
+      hydrationBadgeEl.textContent = `Static HTML Verified: ${report.staticWords} raw words / ${report.domWords} DOM words`;
+    }
+
+    toolbarEl.classList.remove('hidden');
+    checksListEl.textContent = '';
+
+    for (const c of report.checks) {
+      const row = document.createElement('div');
+      row.className = `check-row ${c.passed ? 'check-pass' : 'check-fail'}`;
+
+      const top = document.createElement('div');
+      top.className = 'check-top';
+
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'check-title-wrap';
+
+      const pill = document.createElement('span');
+      pill.className = `status-pill ${c.passed ? 'pill-pass' : 'pill-fail'}`;
+      pill.textContent = c.passed ? 'PASS' : 'FAIL';
+
+      const label = document.createElement('span');
+      label.className = 'check-label';
+      label.textContent = `#${String(c.number).padStart(2, '0')} ${c.label}`;
+
+      titleWrap.appendChild(pill);
+      titleWrap.appendChild(label);
+
+      const val = document.createElement('span');
+      val.className = 'check-value';
+      val.textContent = c.value;
+
+      top.appendChild(titleWrap);
+      top.appendChild(val);
+      row.appendChild(top);
+
+      if (!c.passed) {
+        const fixRow = document.createElement('div');
+        fixRow.className = 'check-fix-row';
+
+        const fixTxt = document.createElement('div');
+        fixTxt.className = 'check-fix-text';
+        fixTxt.textContent = c.fix;
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'copy-fix-btn';
+        copyBtn.textContent = 'Copy Fix';
+        copyBtn.addEventListener('click', () => {
+          copyTextWithFeedback(`[#${String(c.number).padStart(2, '0')} ${c.label}] ${c.fix}`, copyBtn, 'Copy Fix');
+        });
+
+        fixRow.appendChild(fixTxt);
+        fixRow.appendChild(copyBtn);
+        row.appendChild(fixRow);
+      }
+
+      checksListEl.appendChild(row);
+    }
+  }
+
+  function renderError(message) {
+    toolbarEl.classList.add('hidden');
+    hydrationBadgeEl.classList.add('hidden');
+    scoreBoxEl.className = 'score-box score-neutral';
+    scoreValueEl.textContent = '--';
+    scoreSubEl.textContent = 'N/A';
+    summaryLineEl.textContent = 'Cannot inspect this tab';
+    checksListEl.textContent = '';
+    const msg = document.createElement('div');
+    msg.className = 'state-msg';
+    msg.textContent = message;
+    checksListEl.appendChild(msg);
+  }
+
+  async function runActiveTabAudit() {
+    checksListEl.textContent = '';
+    const loading = document.createElement('div');
+    loading.className = 'state-msg';
+    loading.textContent = 'Comparing raw server HTML vs live DOM...';
+    checksListEl.appendChild(loading);
+
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs && tabs[0];
+      if (!tab || !tab.id || !tab.url) {
+        renderError('Open any http:// or https:// webpage and click the extension icon to audit.');
+        return;
+      }
+      targetUrlEl.textContent = sanitizeUrlForDisplay(tab.url);
+      if (/^(chrome|chrome-extension|edge|about|view-source):/i.test(tab.url) || tab.url.includes('chromewebstore.google.com')) {
+        renderError('Browser internal pages and Chrome Web Store restrict extension scripts. Open any regular website to audit.');
+        return;
+      }
+
+      const injected = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: collectInPageSnapshot,
+      });
+      const snapshot = injected && injected[0] && injected[0].result;
+      if (!snapshot) {
+        renderError('Unable to read page snapshot. Reload the webpage and try again.');
+        return;
+      }
+      const report = auditPageSnapshot(snapshot);
+      renderReport(report, snapshot.usedSessionAuthFallback);
+    } catch (err) {
+      renderError(`Audit blocked on this page: ${err.message || 'Unknown error'}`);
+    }
+  }
+
+  downloadBtn.addEventListener('click', () => {
+    if (!latestReport) return;
+    const dataUrl = renderScorecardPngDataUrl(latestReport, latestAuthFallback);
+    const host = normalizeHost(latestReport.target) || 'page';
+    const safeHost = host.replace(/[^a-z0-9.-]/gi, '-');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `seo-geo-scorecard-${safeHost}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+
+  copyAllBtn.addEventListener('click', () => {
+    if (!latestReport) return;
+    const failed = latestReport.checks.filter((c) => !c.passed);
+    const safeTarget = sanitizeUrlForDisplay(latestReport.displayTarget || latestReport.target);
+    const lines = [
+      `## SEO & GEO Audit: ${safeTarget}`,
+      `Score: ${latestReport.score}/100 (Grade ${latestReport.grade}) | Passed ${latestReport.passedCount}/${latestReport.totalChecks}`,
+      '',
+    ];
+    if (failed.length === 0) {
+      lines.push('- All 12 SEO and GEO signals passed!');
+    } else {
+      for (const f of failed) {
+        lines.push(`- [ ] #${String(f.number).padStart(2, '0')} ${f.label} (${f.value}): ${f.fix}`);
+      }
+    }
+    copyTextWithFeedback(lines.join('\n'), copyAllBtn, 'Copy Fixes');
+  });
+
+  rerunBtn.addEventListener('click', () => {
+    runActiveTabAudit();
+  });
+
+  runActiveTabAudit();
+}
+
+if (typeof document !== 'undefined' && typeof chrome !== 'undefined' && chrome?.tabs) {
+  initPopupUi();
+}

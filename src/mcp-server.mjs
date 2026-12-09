@@ -1,0 +1,606 @@
+/**
+ * Open Backlink Kit v2.0 - Zero-Config Local MCP Server (JSON-RPC 2.0 over stdio)
+ * Zero external npm dependencies. Compatible with Claude Code, Cursor, Antigravity, and Codex.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { filterDestinations, mergeDestinationPools } from './lib.mjs';
+import {
+  auditTarget,
+  formatAuditReportText,
+  writeScorecardSvg,
+} from './seo-geo-audit.mjs';
+import {
+  checkPageLock,
+  formatLocksSummaryText,
+  listPageLocks,
+  loadPageLocks,
+  registerPageLock,
+  removePageLock,
+  withLocksTransaction,
+} from './locks.mjs';
+import { STARTER_PUBLIC_DESTINATIONS } from './starter-destinations.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+const MAX_STDIO_LINE_BYTES = 4 * 1024 * 1024;
+const VALID_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+const SUPPORTED_PROTOCOL_VERSIONS = new Set([
+  '2024-11-05',
+  '2025-03-26',
+  '2025-06-18',
+]);
+const LATEST_PROTOCOL_VERSION = '2025-06-18';
+
+export const MCP_SERVER_INFO = {
+  name: 'open-backlink-kit',
+  version: '2.0.0',
+};
+
+export const MCP_TOOLS = [
+  {
+    name: 'audit_seo_geo_url',
+    description:
+      'Run the 12-point zero-JS SEO & GEO readiness audit (Google Search Essentials, Bing/Copilot semantic tables, Schema.org JSON-LD, AI crawler robots, Answer-First intro) on any live HTTP(S) URL or workspace HTML file. Optionally writes a shareable 1080x1350 Red/Green SVG scorecard inside the workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          description: 'HTTP(S) URL or workspace-relative HTML file path to audit.',
+        },
+        card_output_path: {
+          type: 'string',
+          description: 'Optional workspace path ending in .svg to write the 1080x1350 Red/Green SEO & GEO Scorecard.',
+        },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'find_whitehat_backlinks',
+    description:
+      'Query curated DR 60+ free white-hat backlink and GEO off-site citation targets (directories, GitHub Awesome lists, launchpads, communities) by category, minimum Domain Rating, link type, or keyword.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        category: {
+          type: 'string',
+          description: 'Optional category filter (e.g. saas, developer-tools, b2b, marketing, manufacturing, startups).',
+        },
+        min_dr: {
+          type: 'number',
+          description: 'Minimum Domain Rating (0-100). Defaults to 60.',
+        },
+        query: {
+          type: 'string',
+          description: 'Optional keyword search across target names, descriptions, and categories.',
+        },
+        type: {
+          type: 'string',
+          description: 'Optional target type filter (directory, github, community, product-launch-site, showcase).',
+        },
+        free_only: {
+          type: 'boolean',
+          description: 'Only include free or freemium targets. Defaults to true.',
+        },
+        dofollow_only: {
+          type: 'boolean',
+          description: 'Only include dofollow targets. Defaults to false.',
+        },
+        brand: {
+          type: 'string',
+          description: 'Optional configured brand slug from brands.json to apply brand relevance and exclude tracked URLs.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Max targets to return (1-50). Defaults to 15.',
+        },
+      },
+    },
+  },
+  {
+    name: 'check_90d_page_lock',
+    description:
+      'Check, register, unlock, or list configurable 90-day edit cooldown locks on URLs so premature title/H1/copy churn does not interrupt post-update search observation windows.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          description: 'Target page URL to check, lock, or unlock (optional when action is "list").',
+        },
+        action: {
+          type: 'string',
+          enum: ['check', 'lock', 'unlock', 'list'],
+          description: 'Operation to run: check (default), lock, unlock, or list.',
+        },
+        days: {
+          type: 'number',
+          description: 'Integer lock duration in days when action is "lock". Defaults to 90.',
+        },
+        reason: {
+          type: 'string',
+          description: 'Audit/optimization note recorded with the cooldown lock.',
+        },
+        force: {
+          type: 'boolean',
+          description: 'Overwrite an active lock window if already locked. Defaults to false.',
+        },
+      },
+    },
+  },
+];
+
+function resolveStateDir(customStateDir) {
+  return customStateDir || process.env.BACKLINKS_STATE_DIR || path.join(ROOT_DIR, 'state');
+}
+
+function resolveSourcesDir() {
+  return process.env.BACKLINKS_SOURCES_DIR || path.join(ROOT_DIR, 'sources');
+}
+
+function resolveBrandsMap() {
+  const candidates = [
+    process.env.BACKLINKS_BRANDS_FILE,
+    path.join(process.cwd(), 'brands.json'),
+    path.join(ROOT_DIR, 'brands.json'),
+    path.join(ROOT_DIR, 'brands.example.json'),
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      try {
+        return JSON.parse(fs.readFileSync(p, 'utf8')).brands || {};
+      } catch {
+        return {};
+      }
+    }
+  }
+  return {};
+}
+
+function loadDestinationsForMcp(stateDir, brand, brandProfile) {
+  const cachePath = path.join(stateDir, 'destinations.json');
+  let publicPool = STARTER_PUBLIC_DESTINATIONS;
+  let usingStarterFallback = true;
+  if (fs.existsSync(cachePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')).destinations;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        publicPool = parsed;
+        usingStarterFallback = false;
+      }
+    } catch {
+      publicPool = STARTER_PUBLIC_DESTINATIONS;
+    }
+  }
+  let brandPool = [];
+  if (brand && VALID_SLUG_RE.test(brand)) {
+    const bp = path.join(resolveSourcesDir(), `${brand}.json`);
+    if (fs.existsSync(bp)) {
+      try {
+        brandPool = JSON.parse(fs.readFileSync(bp, 'utf8')).destinations || [];
+      } catch {
+        brandPool = [];
+      }
+    }
+  }
+  const usePublic = brandProfile ? brandProfile.use_public_pool !== false : true;
+  return {
+    pool: mergeDestinationPools(brandPool, publicPool, usePublic),
+    usingStarterFallback,
+  };
+}
+
+function loadTrackedForBrand(stateDir, brand) {
+  if (!brand || !VALID_SLUG_RE.test(brand)) return [];
+  const p = path.join(stateDir, `tracker-${brand}.json`);
+  if (!fs.existsSync(p)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8')).records || [];
+  } catch {
+    return [];
+  }
+}
+
+async function executeMcpTool(name, args, context = {}) {
+  if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args))) {
+    throw new Error('Tool arguments must be a JSON object.');
+  }
+  const safeArgs = args || {};
+  const stateDir = resolveStateDir(context.stateDir);
+  const workspaceDir = context.workspaceDir || process.cwd();
+
+  if (name === 'audit_seo_geo_url') {
+    const target = safeArgs.target || safeArgs.url;
+    if (!target || typeof target !== 'string') {
+      throw new Error('Missing required string parameter "target" (URL or workspace HTML file path).');
+    }
+    const report = await auditTarget(target, { allowedRootDir: workspaceDir });
+    let cardPath = null;
+    const rawCardPath = safeArgs.card_output_path || safeArgs.card;
+    if (rawCardPath && typeof rawCardPath === 'string') {
+      cardPath = writeScorecardSvg(report, rawCardPath, { allowedRootDir: workspaceDir });
+    }
+    const textLines = [formatAuditReportText(report)];
+    if (cardPath) {
+      textLines.push(`[OK] Scorecard SVG saved to: ${cardPath}`);
+    }
+    const structured = {
+      ...report,
+      ...(cardPath ? { scorecardSvgPath: cardPath } : {}),
+    };
+    return {
+      content: [{ type: 'text', text: textLines.join('\n') }],
+      structuredContent: structured,
+      isError: false,
+    };
+  }
+
+  if (name === 'find_whitehat_backlinks') {
+    const brandsMap = resolveBrandsMap();
+    let brand = null;
+    let brandProfile = null;
+    if (typeof safeArgs.brand === 'string' && safeArgs.brand.trim()) {
+      const candidate = safeArgs.brand.trim();
+      if (!VALID_SLUG_RE.test(candidate) || !Object.prototype.hasOwnProperty.call(brandsMap, candidate)) {
+        throw new Error(`Unknown brand slug "${candidate}". Configured brands: ${Object.keys(brandsMap).join(', ') || '(none)'}`);
+      }
+      brand = candidate;
+      brandProfile = brandsMap[candidate];
+    }
+
+    const trackedRecords = loadTrackedForBrand(stateDir, brand);
+    const { pool, usingStarterFallback } = loadDestinationsForMcp(stateDir, brand, brandProfile);
+
+    const minDr = safeArgs.min_dr !== undefined ? Number(safeArgs.min_dr) : 60;
+    if (!Number.isFinite(minDr) || minDr < 0 || minDr > 100) {
+      throw new Error('Parameter "min_dr" must be a number between 0 and 100.');
+    }
+    const freeOnly = safeArgs.free_only !== undefined ? Boolean(safeArgs.free_only) : true;
+    const dofollowOnly = safeArgs.dofollow_only !== undefined ? Boolean(safeArgs.dofollow_only) : false;
+    const categories = typeof safeArgs.category === 'string'
+      ? safeArgs.category.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const types = typeof safeArgs.type === 'string'
+      ? safeArgs.type.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const limit = Math.min(50, Math.max(1, Number(safeArgs.limit) || 15));
+
+    const matches = filterDestinations(pool, {
+      brandProfile,
+      trackedRecords,
+      minDr,
+      freeOnly,
+      dofollowOnly,
+      categories,
+      types,
+      query: typeof safeArgs.query === 'string' ? safeArgs.query : '',
+      limit,
+    });
+
+    const lines = [
+      `Found ${matches.length} white-hat backlink targets (minDR=${minDr}, freeOnly=${freeOnly}${usingStarterFallback ? ', pool=curated-starter' : ', pool=synced-full'}):`,
+      '',
+      '| # | DR | Pricing | Link | Type | Name | Submission URL |',
+      '| :-: | :-: | :--- | :--- | :--- | :--- | :--- |',
+    ];
+    matches.forEach((m, i) => {
+      lines.push(
+        `| ${i + 1} | ${m.domain_rating || '-'} | ${m.pricing || 'free'} | ${m.link_type || '-'} | ${m.type || '-'} | ${m.name} | ${m.submission_url || m.website_url || ''} |`,
+      );
+    });
+    if (usingStarterFallback) {
+      lines.push('', 'Tip: Run `npx open-backlink-kit sync` to expand local cache to 3,500+ curated targets.');
+    }
+
+    return {
+      content: [{ type: 'text', text: lines.join('\n') }],
+      structuredContent: {
+        count: matches.length,
+        usingStarterFallback,
+        targets: matches,
+      },
+      isError: false,
+    };
+  }
+
+  if (name === 'check_90d_page_lock') {
+    const action = String(safeArgs.action || 'check').toLowerCase();
+
+    if (action === 'list') {
+      const locks = loadPageLocks(stateDir);
+      const summary = listPageLocks(locks);
+      return {
+        content: [{ type: 'text', text: formatLocksSummaryText(summary) }],
+        structuredContent: summary,
+        isError: false,
+      };
+    }
+
+    const url = typeof safeArgs.url === 'string' ? safeArgs.url.trim() : '';
+    if (!url) {
+      throw new Error('Missing required parameter "url" for check_90d_page_lock.');
+    }
+
+    if (action === 'check') {
+      const locks = loadPageLocks(stateDir);
+      const status = checkPageLock(locks, url);
+      return {
+        content: [{ type: 'text', text: `[${status.status}] ${status.recommendation}` }],
+        structuredContent: status,
+        isError: false,
+      };
+    }
+
+    if (action === 'unlock') {
+      const removed = withLocksTransaction(stateDir, (current) => {
+        const res = removePageLock(current, url);
+        return {
+          nextLocks: res.removed ? res.locks : null,
+          result: res.removed,
+        };
+      });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: removed ? `[OK] Removed cooldown lock for ${url}` : `[SKIP] No lock was active for ${url}`,
+          },
+        ],
+        structuredContent: { action: 'unlock', url, removed },
+        isError: false,
+      };
+    }
+
+    if (action === 'lock') {
+      const days = safeArgs.days !== undefined ? Number(safeArgs.days) : 90;
+      const reason = typeof safeArgs.reason === 'string' ? safeArgs.reason : '90-day editorial observation cooldown';
+      const force = Boolean(safeArgs.force);
+
+      const res = withLocksTransaction(stateDir, (current) => {
+        const reg = registerPageLock(current, { url, days, reason, force });
+        return {
+          nextLocks: reg.created ? reg.locks : null,
+          result: {
+            created: reg.created,
+            alreadyLocked: reg.alreadyLocked,
+            daysRemaining: reg.daysRemaining,
+            lock: reg.lock,
+          },
+        };
+      });
+
+      const msg = res.alreadyLocked
+        ? `[HOLD] ${res.lock.url} is ALREADY LOCKED (${res.daysRemaining}d left until ${res.lock.expires_at.slice(0, 10)}).`
+        : `[OK] Locked ${res.lock.url} for ${res.lock.days} days (until ${res.lock.expires_at.slice(0, 10)}).`;
+      return {
+        content: [{ type: 'text', text: msg }],
+        structuredContent: res,
+        isError: false,
+      };
+    }
+
+    throw new Error(`Unsupported action "${action}". Expected check, lock, unlock, or list.`);
+  }
+
+  return null;
+}
+
+function isValidJsonRpcId(id) {
+  if (id === null) return true;
+  if (typeof id === 'string') return true;
+  if (typeof id === 'number' && Number.isFinite(id)) return true;
+  return false;
+}
+
+export async function handleMcpMessage(message, context = {}) {
+  if (Array.isArray(message)) {
+    if (message.length === 0) {
+      return {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid Request: empty batch' },
+      };
+    }
+    const responses = await Promise.all(message.map((item) => handleMcpMessage(item, context)));
+    const nonNull = responses.filter((r) => r !== null);
+    return nonNull.length > 0 ? nonNull : null;
+  }
+
+  if (!message || typeof message !== 'object') {
+    return {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request' },
+    };
+  }
+
+  const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
+  if (hasId && !isValidJsonRpcId(message.id)) {
+    return {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 id (must be string, number, or null)' },
+    };
+  }
+
+  const safeId = hasId ? message.id : null;
+  if (message.jsonrpc !== '2.0' || typeof message.method !== 'string' || !message.method.trim()) {
+    return {
+      jsonrpc: '2.0',
+      id: safeId,
+      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 envelope' },
+    };
+  }
+
+  const { method, params } = message;
+  if (params !== undefined && (typeof params !== 'object' || params === null)) {
+    if (!hasId) return null;
+    return {
+      jsonrpc: '2.0',
+      id: safeId,
+      error: { code: -32602, message: 'Invalid params: must be an object or array' },
+    };
+  }
+
+  if (!hasId) {
+    if (method === 'notifications/initialized' && context.session) {
+      context.session.initialized = true;
+    }
+    return null;
+  }
+
+  if (method === 'initialize') {
+    const requestedVersion = String(params?.protocolVersion || '');
+    const negotiated = SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)
+      ? requestedVersion
+      : LATEST_PROTOCOL_VERSION;
+    if (context.session) {
+      context.session.initialized = true;
+    }
+    return {
+      jsonrpc: '2.0',
+      id: safeId,
+      result: {
+        protocolVersion: negotiated,
+        capabilities: {
+          tools: {},
+        },
+        serverInfo: MCP_SERVER_INFO,
+      },
+    };
+  }
+
+  if (method === 'ping') {
+    return { jsonrpc: '2.0', id: safeId, result: {} };
+  }
+
+  if (context.requireInitialize && context.session && !context.session.initialized) {
+    return {
+      jsonrpc: '2.0',
+      id: safeId,
+      error: { code: -32002, message: 'Server not initialized: call initialize first' },
+    };
+  }
+
+  if (method === 'tools/list') {
+    return {
+      jsonrpc: '2.0',
+      id: safeId,
+      result: { tools: MCP_TOOLS },
+    };
+  }
+
+  if (method === 'resources/list') {
+    return { jsonrpc: '2.0', id: safeId, result: { resources: [] } };
+  }
+
+  if (method === 'prompts/list') {
+    return { jsonrpc: '2.0', id: safeId, result: { prompts: [] } };
+  }
+
+  if (method === 'tools/call') {
+    const toolName = params?.name;
+    const known = MCP_TOOLS.some((t) => t.name === toolName);
+    if (!toolName || typeof toolName !== 'string' || !known) {
+      return {
+        jsonrpc: '2.0',
+        id: safeId,
+        error: { code: -32602, message: `Unknown tool: ${toolName || '(missing)'}` },
+      };
+    }
+    try {
+      const result = await executeMcpTool(toolName, params?.arguments, context);
+      return { jsonrpc: '2.0', id: safeId, result };
+    } catch (err) {
+      return {
+        jsonrpc: '2.0',
+        id: safeId,
+        result: {
+          content: [{ type: 'text', text: `Error: ${err.message}` }],
+          isError: true,
+        },
+      };
+    }
+  }
+
+  return {
+    jsonrpc: '2.0',
+    id: safeId,
+    error: { code: -32601, message: `Method not found: ${method}` },
+  };
+}
+
+/**
+ * Starts the MCP server over standard newline-delimited JSON stdio transport.
+ */
+export function startMcpServer({
+  input = process.stdin,
+  output = process.stdout,
+  context = {},
+} = {}) {
+  let buffer = Buffer.alloc(0);
+  const session = { initialized: false };
+  const sessionContext = {
+    requireInitialize: true,
+    ...context,
+    session,
+  };
+
+  const writeResponse = (payload) => {
+    if (payload === null || payload === undefined) return;
+    output.write(`${JSON.stringify(payload)}\n`);
+  };
+
+  const dispatchLine = async (rawLine) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawLine);
+    } catch {
+      writeResponse({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: 'Parse error' },
+      });
+      return;
+    }
+    const response = await handleMcpMessage(parsed, sessionContext);
+    writeResponse(response);
+  };
+
+  const processBuffer = () => {
+    while (buffer.length > 0) {
+      const nlIdx = buffer.indexOf(0x0a);
+      if (nlIdx === -1) {
+        if (buffer.length > MAX_STDIO_LINE_BYTES) {
+          buffer = Buffer.alloc(0);
+          writeResponse({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: 'Message exceeded maximum stdio frame size' },
+          });
+        }
+        break;
+      }
+      const lineStr = buffer.subarray(0, nlIdx).toString('utf8').trim();
+      buffer = buffer.subarray(nlIdx + 1);
+      if (!lineStr) continue;
+      dispatchLine(lineStr);
+    }
+  };
+
+  input.on('data', (chunk) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
+    buffer = Buffer.concat([buffer, buf]);
+    processBuffer();
+  });
+
+  return {
+    close: () => {
+      input.removeAllListeners('data');
+    },
+  };
+}

@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { auditPageSnapshot } from '../chrome-extension/popup.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+const EXT_DIR = path.join(ROOT_DIR, 'chrome-extension');
+
+test('Chrome extension manifest.json is valid Manifest V3 with least-privilege permissions and valid PNG icons', () => {
+  const manifestPath = path.join(EXT_DIR, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, '2.0.0');
+  assert.equal(manifest.name, 'SEO & GEO One-Click Auditor');
+  assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
+  assert.equal(manifest.action.default_popup, 'popup.html');
+
+  for (const size of [16, 48, 128]) {
+    const iconFile = manifest.icons[String(size)];
+    assert.equal(iconFile, `icon${size}.png`);
+    const buf = fs.readFileSync(path.join(EXT_DIR, iconFile));
+    // Verify PNG magic signature
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    // Verify IHDR width and height match declared icon size
+    assert.equal(buf.readUInt32BE(16), size);
+    assert.equal(buf.readUInt32BE(20), size);
+  }
+});
+
+test('Chrome extension popup.html complies with MV3 CSP and links to buyernova.com/tools?utm_source=chrome_ext', () => {
+  const popupHtml = fs.readFileSync(path.join(EXT_DIR, 'popup.html'), 'utf8');
+  const popupCss = fs.readFileSync(path.join(EXT_DIR, 'popup.css'), 'utf8');
+
+  assert.ok(popupCss.length > 200);
+  assert.match(popupHtml, /<script type="module" src="popup\.js"><\/script>/);
+  assert.match(popupHtml, /Download Scorecard Image \(PNG\)/);
+  assert.match(popupHtml, /https:\/\/buyernova\.com\/tools\?utm_source=chrome_ext/);
+  // MV3 forbids inline event handlers (onclick=, onload=, etc.)
+  assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i);
+});
+
+test('Chrome extension auditPageSnapshot detects CSR / JS-only hidden content vs true SSR HTML', () => {
+  const csrSnapshot = {
+    url: 'https://spa.example.com/product',
+    rawHtml: '<!doctype html><html><head><title>SPA App</title></head><body><div id="root">Loading...</div></body></html>',
+    status: 200,
+    reachable: true,
+    robotsTxt: 'User-agent: *\nAllow: /\n',
+    domStats: {
+      domTitle: 'Enterprise Workflow Platform | SPA App',
+      domH1Count: 1,
+      domWords: 640,
+      domTableCount: 1,
+      domJsonLdCount: 1,
+    },
+  };
+
+  const csrReport = auditPageSnapshot(csrSnapshot);
+  assert.equal(csrReport.csrRisk, true);
+  const wordsCheck = csrReport.checks.find((c) => c.id === 'static_word_count');
+  assert.equal(wordsCheck.passed, false);
+  assert.match(wordsCheck.fix, /CSR Gap/);
+
+  const h1Check = csrReport.checks.find((c) => c.id === 'single_h1');
+  assert.equal(h1Check.passed, false);
+  assert.match(h1Check.fix, /client JS DOM/);
+
+  // Raw fetch failure must NEVER certify fallback DOM as HTTP 200 or passing static words
+  const failedRawReport = auditPageSnapshot({
+    url: 'https://example.com/offline',
+    rawHtml: '<html><body><h1>Fallback</h1><p>' + 'word '.repeat(350) + '</p></body></html>',
+    status: 200,
+    reachable: true,
+    rawFetchFailed: true,
+    domStats: { domH1Count: 1, domWords: 350 },
+  });
+  assert.equal(failedRawReport.score, 0);
+  assert.equal(failedRawReport.checks.find((c) => c.id === 'http_status').passed, false);
+  assert.equal(failedRawReport.checks.find((c) => c.id === 'static_word_count').passed, false);
+});
+
+test('All CLI binaries execute properly through npm-style symlinks and repo has zero em-dashes', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const tmpBin = fs.mkdtempSync(path.join(os.default.tmpdir(), 'obk-symlink-bin-'));
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    for (const [binName, relTarget] of Object.entries(pkg.bin)) {
+      const linkPath = path.join(tmpBin, binName);
+      fs.symlinkSync(path.join(ROOT_DIR, relTarget), linkPath);
+      const out = execFileSync(process.execPath, [linkPath, '--help'], { encoding: 'utf8' });
+      assert.ok(out.trim().length > 10, `Expected symlinked ${binName} --help to print usage`);
+    }
+  } finally {
+    fs.rmSync(tmpBin, { recursive: true, force: true });
+  }
+});
+
+test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero em-dashes', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+  assert.equal(pkg.version, '2.0.0');
+  assert.equal(pkg.dependencies, undefined);
+  assert.equal(pkg.devDependencies, undefined);
+
+  const filesToCheck = [
+    path.join(ROOT_DIR, 'README.md'),
+    path.join(ROOT_DIR, 'SKILL.md'),
+    path.join(EXT_DIR, 'manifest.json'),
+    path.join(EXT_DIR, 'popup.html'),
+    path.join(EXT_DIR, 'popup.css'),
+    path.join(EXT_DIR, 'popup.js'),
+  ];
+  for (const file of filesToCheck) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(content, /\u2014/, `Unexpected em-dash found in ${path.basename(file)}`);
+  }
+});

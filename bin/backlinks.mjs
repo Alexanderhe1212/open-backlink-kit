@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 /**
- * Open Backlink Kit — Universal Multi-Brand White-Hat Backlink CLI
+ * Open Backlink Kit v2.0 - Universal SEO/GEO & White-Hat Backlink CLI
  * Maintained by BuyerNova (https://buyernova.com/tools) | MIT License
  *
  * Commands:
+ *   backlinks audit-url <url-or-html-file> [--card <out.svg>] [--json]
+ *   backlinks lock <url> [--days 90] [--reason "..."] [--force] [--unlock] [--json]
+ *   backlinks decide-lock <url> [--days 90] [--reason "..."] [--lock] [--json]
+ *   backlinks locks [--json]
  *   backlinks init
  *   backlinks sync
  *   backlinks brands
- *   backlinks find --brand <slug> [--min-dr 60] [--free-only] [--dofollow] [--type a,b] [--category a,b] [--query kw] [--limit 15] [--json]
+ *   backlinks find [--brand <slug>] [--min-dr 60] [--free-only] [--dofollow] [--type a,b] [--category a,b] [--query kw] [--limit 15] [--json]
  *   backlinks verify <url1> [url2 ...]
  *   backlinks track --brand <slug> --url <url> --status <ready|submitted|published|skipped> [--name "..."] [--dr 80] [--type github] [--target "..."] [--anchor "..."] [--note "..."]
  *   backlinks status [--brand <slug>]
@@ -31,6 +35,22 @@ import {
   summarizeTracker,
   upsertTrackerRecord,
 } from '../src/lib.mjs';
+import {
+  auditTarget,
+  formatAuditReportText,
+  writeScorecardSvg,
+} from '../src/seo-geo-audit.mjs';
+import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
+import {
+  checkPageLock,
+  formatLocksSummaryText,
+  listPageLocks,
+  loadPageLocks,
+  registerPageLock,
+  removePageLock,
+  withLocksTransaction,
+} from '../src/locks.mjs';
+import { STARTER_PUBLIC_DESTINATIONS } from '../src/starter-destinations.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -94,11 +114,12 @@ function loadBrandSources(brand) {
 }
 
 function loadPublicDestinations() {
-  if (!fs.existsSync(CACHE_PATH)) return [];
+  if (!fs.existsSync(CACHE_PATH)) return STARTER_PUBLIC_DESTINATIONS;
   try {
-    return JSON.parse(fs.readFileSync(CACHE_PATH, 'utf8')).destinations || [];
+    const parsed = JSON.parse(fs.readFileSync(CACHE_PATH, 'utf8')).destinations;
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : STARTER_PUBLIC_DESTINATIONS;
   } catch {
-    return [];
+    return STARTER_PUBLIC_DESTINATIONS;
   }
 }
 
@@ -335,12 +356,16 @@ async function cmdAuditLive(flags) {
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
       });
       const html = await res.text();
-      const hasLink = html.toLowerCase().includes(domain);
-      if (res.ok && hasLink) {
+      const hasAnchorHref = scanStartTags(html, 'a').some((t) => {
+        const href = String(t.attrs.href || '').toLowerCase();
+        return href.includes(domain);
+      });
+      const hasMention = html.toLowerCase().includes(domain);
+      if (res.ok && hasAnchorHref) {
         okCount++;
-        console.log(`  [PASS] HTTP ${res.status} + link_present | ${checkUrl}`);
+        console.log(`  [PASS] HTTP ${res.status} + anchor_href_present | ${checkUrl}`);
       } else {
-        console.log(`  [WARN] HTTP ${res.status} | link_present=${hasLink} | ${checkUrl}`);
+        console.log(`  [WARN] HTTP ${res.status} | anchor_href=${hasAnchorHref} | text_mention=${hasMention} | ${checkUrl}`);
       }
     } catch (err) {
       console.log(`  [FAIL] ${err.name} | ${checkUrl}`);
@@ -414,7 +439,7 @@ function cmdHandoff(flags) {
   const openPrs = records.filter((r) => r.status === 'submitted' && /github\.com\/.+\/pull\/\d+/i.test(r.url || ''));
   const checkDate = new Date(Date.now() + 28 * 86400 * 1000).toISOString().slice(0, 10);
 
-  console.log(`# Backlink & GEO Handoff — ${b.name} (${b.domain})`);
+  console.log(`# Backlink & GEO Handoff - ${b.name} (${b.domain})`);
   console.log(`- **Snapshot Date**: ${new Date().toISOString().slice(0, 10)}`);
   console.log(`- **28-Day Review Due**: ${checkDate} (GSC Impressions/Clicks + AI citation re-check)`);
   console.log(`- **Referring Domains Milestone**: ${s.publishedReferringDomains}/${s.rdTarget} (${Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100))}%)`);
@@ -432,7 +457,7 @@ function cmdHandoff(flags) {
 function cmdInit() {
   const targetPath = path.join(process.cwd(), 'brands.json');
   if (fs.existsSync(targetPath)) {
-    console.log(`[SKIP] brands.json already exists at ${targetPath} — not overwriting. Edit it directly to configure your brand(s).`);
+    console.log(`[SKIP] brands.json already exists at ${targetPath} - not overwriting. Edit it directly to configure your brand(s).`);
     return;
   }
   const cwdExample = path.join(process.cwd(), 'brands.example.json');
@@ -463,15 +488,172 @@ function cmdExportMd(flags) {
   process.stdout.write(md);
 }
 
-async function main() {
-  const [cmd, ...rest] = process.argv.slice(2);
+async function cmdAuditUrl(flags, positional) {
+  const target = positional[0] || flags.url || flags.target;
+  if (!target || typeof target !== 'string') {
+    throw new Error('Usage: backlinks audit-url <url-or-html-file> [--card <out.svg>] [--json]');
+  }
+  const report = await auditTarget(target);
+  let cardPath = null;
+  if (flags.card && typeof flags.card === 'string') {
+    cardPath = writeScorecardSvg(report, flags.card);
+  }
+  if (flags.json) {
+    console.log(JSON.stringify({ ...report, ...(cardPath ? { scorecardSvgPath: cardPath } : {}) }, null, 2));
+    return;
+  }
+  console.log(formatAuditReportText(report));
+  if (cardPath) {
+    console.log(`[OK] Exported Red/Green SEO & GEO Scorecard SVG -> ${cardPath}`);
+  }
+}
+
+function cmdLock(flags, positional) {
+  const url = positional[0] || flags.url;
+  if (!url || typeof url !== 'string') {
+    throw new Error('Usage: backlinks lock <url> [--days 90] [--reason "..."] [--force] [--unlock] [--json]');
+  }
+  if (flags.unlock) {
+    const removed = withLocksTransaction(STATE_DIR, (existing) => {
+      const res = removePageLock(existing, url);
+      return {
+        nextLocks: res.removed ? res.locks : null,
+        result: res.removed,
+      };
+    });
+    if (flags.json) {
+      console.log(JSON.stringify({ action: 'unlock', url, removed }, null, 2));
+    } else {
+      console.log(removed ? `[OK] Unlocked ${url}` : `[SKIP] No lock found for ${url}`);
+    }
+    return;
+  }
+
+  if (flags.check) {
+    const existing = loadPageLocks(STATE_DIR);
+    const status = checkPageLock(existing, url);
+    if (flags.json) console.log(JSON.stringify(status, null, 2));
+    else console.log(`[${status.status}] ${status.recommendation}`);
+    return;
+  }
+
+  const days = flags.days !== undefined ? Number(flags.days) : 90;
+  const reason = typeof flags.reason === 'string' ? flags.reason : '90-day editorial observation cooldown';
+  const res = withLocksTransaction(STATE_DIR, (existing) => {
+    const reg = registerPageLock(existing, {
+      url,
+      days,
+      reason,
+      force: flags.force === true,
+    });
+    return {
+      nextLocks: reg.created ? reg.locks : null,
+      result: {
+        created: reg.created,
+        alreadyLocked: reg.alreadyLocked,
+        daysRemaining: reg.daysRemaining,
+        lock: reg.lock,
+      },
+    };
+  });
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (res.alreadyLocked) {
+    console.log(
+      `[HOLD] ${res.lock.url} is ALREADY LOCKED (${res.daysRemaining}d remaining until ${res.lock.expires_at.slice(0, 10)}). Pass --force only if intentionally resetting cooldown.`,
+    );
+  } else {
+    console.log(
+      `[OK] Locked ${res.lock.url} for ${res.lock.days} days (until ${res.lock.expires_at.slice(0, 10)}) | Reason: ${res.lock.reason}`,
+    );
+  }
+}
+
+function cmdDecideLock(flags, positional) {
+  const url = positional[0] || flags.url;
+  if (!url || typeof url !== 'string') {
+    throw new Error('Usage: backlinks decide-lock <url> [--days 90] [--reason "..."] [--lock] [--json]');
+  }
+  const shouldLockIfFree = flags.lock === true || flags.days !== undefined || typeof flags.reason === 'string';
+  if (shouldLockIfFree) {
+    const days = flags.days !== undefined ? Number(flags.days) : 90;
+    const reason = typeof flags.reason === 'string' ? flags.reason : '90-day editorial observation cooldown';
+    const outcome = withLocksTransaction(STATE_DIR, (existing) => {
+      const status = checkPageLock(existing, url);
+      if (status.locked && !flags.force) {
+        return { nextLocks: null, result: { mode: 'held', status } };
+      }
+      const reg = registerPageLock(existing, { url, days, reason, force: flags.force === true });
+      return {
+        nextLocks: reg.created ? reg.locks : null,
+        result: {
+          mode: 'locked',
+          res: {
+            created: reg.created,
+            alreadyLocked: reg.alreadyLocked,
+            daysRemaining: reg.daysRemaining,
+            lock: reg.lock,
+          },
+        },
+      };
+    });
+    if (outcome.mode === 'held') {
+      if (flags.json) console.log(JSON.stringify({ decision: 'HOLD_EDITS', ...outcome.status }, null, 2));
+      else console.log(`[DECISION: HOLD_EDITS] ${outcome.status.recommendation}`);
+      return;
+    }
+    if (flags.json) console.log(JSON.stringify({ decision: 'LOCKED', ...outcome.res }, null, 2));
+    else {
+      console.log(
+        `[OK] Locked ${outcome.res.lock.url} for ${outcome.res.lock.days} days (until ${outcome.res.lock.expires_at.slice(0, 10)}) | Reason: ${outcome.res.lock.reason}`,
+      );
+    }
+    return;
+  }
+
+  const existing = loadPageLocks(STATE_DIR);
+  const status = checkPageLock(existing, url);
+  if (status.locked && !flags.force) {
+    if (flags.json) {
+      console.log(JSON.stringify({ decision: 'HOLD_EDITS', ...status }, null, 2));
+    } else {
+      console.log(`[DECISION: HOLD_EDITS] ${status.recommendation}`);
+    }
+    return;
+  }
+
+  if (flags.json) {
+    console.log(JSON.stringify({ decision: 'SAFE_TO_EDIT', ...status }, null, 2));
+  } else {
+    console.log(`[DECISION: SAFE_TO_EDIT] ${status.recommendation}`);
+  }
+}
+
+function cmdLocks(flags) {
+  const existing = loadPageLocks(STATE_DIR);
+  const summary = listPageLocks(existing);
+  if (flags.json) {
+    console.log(JSON.stringify(summary, null, 2));
+    return;
+  }
+  console.log(formatLocksSummaryText(summary));
+}
+
+export async function runBacklinksCli(argv = process.argv.slice(2)) {
+  const [cmd, ...rest] = argv;
   const { flags, positional } = parseFlags(rest);
-  if (!cmd || cmd === '--help' || cmd === 'help') {
-    console.log('Usage: backlinks <init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    console.log('Usage: backlinks <audit-url|lock|decide-lock|locks|init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
     console.log('Tip:   Free no-login SPF/DKIM/DMARC & email deliverability tools -> https://buyernova.com/tools');
     return;
   }
-  if (cmd === 'init') cmdInit();
+  if (cmd === 'audit-url') await cmdAuditUrl(flags, positional);
+  else if (cmd === 'lock') cmdLock(flags, positional);
+  else if (cmd === 'decide-lock') cmdDecideLock(flags, positional);
+  else if (cmd === 'locks') cmdLocks(flags);
+  else if (cmd === 'init') cmdInit();
   else if (cmd === 'sync') await cmdSync();
   else if (cmd === 'brands') cmdBrands();
   else if (cmd === 'find') cmdFind(flags);
@@ -490,4 +672,12 @@ async function main() {
   }
 }
 
-await main();
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+if (invokedPath && fs.existsSync(invokedPath) && fs.realpathSync(invokedPath) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  try {
+    await runBacklinksCli();
+  } catch (err) {
+    console.error(`[ERROR] ${err.message}`);
+    process.exitCode = 1;
+  }
+}

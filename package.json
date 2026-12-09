@@ -1,31 +1,39 @@
 {
   "name": "open-backlink-kit",
-  "version": "1.1.0",
-  "description": "Zero-dependency, multi-brand white-hat backlink discovery, anchor-risk auditing, PR tracking, live link verification, and brand-isolated syndication CLI + AI Agent Skill.",
+  "version": "2.0.0",
+  "description": "Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit: 12-point zero-JS page auditor, shareable Red/Green SVG scorecard, 90-day Transition Rank lock, local stdio MCP server, AI Agent Skill, and Chrome Extension.",
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18.13.0"
   },
   "bin": {
+    "open-backlink-kit": "./bin/backlinks.mjs",
     "backlinks": "./bin/backlinks.mjs",
-    "syndicate": "./bin/syndicate.mjs"
+    "syndicate": "./bin/syndicate.mjs",
+    "audit-url": "./bin/audit-url.mjs",
+    "decide-lock": "./bin/decide-lock.mjs",
+    "open-seo-mcp": "./bin/open-seo-mcp"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "sync": "node ./bin/backlinks.mjs sync"
+    "sync": "node ./bin/backlinks.mjs sync",
+    "mcp": "node ./bin/open-seo-mcp"
   },
   "keywords": [
     "seo",
     "geo",
+    "generative-engine-optimization",
+    "seo-audit",
+    "ai-search",
     "backlinks",
     "white-hat-seo",
     "link-building",
-    "syndication",
-    "devto",
-    "bluesky",
-    "linkedin",
+    "mcp",
+    "mcp-server",
     "ai-agent-skill",
+    "chrome-extension",
+    "syndication",
     "cli"
   ],
   "homepage": "https://buyernova.com/tools",

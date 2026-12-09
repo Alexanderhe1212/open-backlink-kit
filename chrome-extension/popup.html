@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SEO &amp; GEO One-Click Auditor</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand-row">
+          <div class="brand-title-group">
+            <img src="icon48.png" alt="Auditor Icon" class="brand-icon" width="24" height="24" />
+            <h1 class="brand-title">SEO &amp; GEO Auditor</h1>
+            <span class="version-pill">v2.0</span>
+          </div>
+          <button id="rerun-btn" type="button" class="ghost-btn" title="Re-run page audit">Re-scan</button>
+        </div>
+        <div id="target-url" class="target-url">Scanning active tab...</div>
+      </header>
+
+      <section id="hero-card" class="hero-card" aria-live="polite">
+        <div class="hero-left">
+          <div class="eyebrow">12-SIGNAL READINESS SCORE</div>
+          <div id="summary-line" class="summary-line">Comparing raw server HTML vs live DOM...</div>
+          <div id="hydration-badge" class="hydration-badge hidden"></div>
+        </div>
+        <div id="score-box" class="score-box score-neutral">
+          <div id="score-value" class="score-value">--</div>
+          <div id="score-sub" class="score-sub">OUT OF 100</div>
+        </div>
+      </section>
+
+      <div id="toolbar" class="toolbar hidden">
+        <button id="download-png-btn" type="button" class="primary-btn">
+          Download Scorecard Image (PNG)
+        </button>
+        <button id="copy-all-btn" type="button" class="secondary-btn">
+          Copy Fixes
+        </button>
+      </div>
+
+      <main id="checks-list" class="checks-list" aria-label="SEO and GEO 12-point checklist">
+        <div class="state-msg">Running zero-JS server HTML + live DOM comparison...</div>
+      </main>
+
+      <footer class="footer">
+        <a
+          href="https://buyernova.com/tools?utm_source=chrome_ext"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="footer-link"
+        >
+          Free Domain &amp; SPF/DMARC Health Tools &rarr; buyernova.com/tools
+        </a>
+      </footer>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

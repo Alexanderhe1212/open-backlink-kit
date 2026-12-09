@@ -1,0 +1,975 @@
+/**
+ * Open Backlink Kit v2.0 - Shared Pure 12-Point SEO & GEO Scoring Core
+ * Zero dependencies, zero Node/Browser globals. Shared by CLI, MCP Server, and Chrome Extension.
+ */
+
+export const AI_AND_SEARCH_BOTS = [
+  'Googlebot',
+  'Bingbot',
+  'GPTBot',
+  'OAI-SearchBot',
+  'PerplexityBot',
+  'ClaudeBot',
+];
+
+const SHARE_OR_AUTH_URL_PATTERNS = [
+  /twitter\.com\/intent\//i,
+  /x\.com\/intent\//i,
+  /facebook\.com\/sharer/i,
+  /linkedin\.com\/shareArticle/i,
+  /linkedin\.com\/sharing\/share-offsite/i,
+  /pinterest\.com\/pin\/create/i,
+  /reddit\.com\/submit\?/i,
+  /wa\.me\/\?text=/i,
+  /t\.me\/share\/url/i,
+  /\/(login|signin|sign-in|auth|oauth)(\/|\?|$)/i,
+  /^https?:\/\/accounts\.google\.com\//i,
+];
+
+const RECOGNIZED_SCHEMA_TYPES = new Set([
+  'faqpage',
+  'product',
+  'softwareapplication',
+  'webapplication',
+  'mobileapplication',
+  'article',
+  'newsarticle',
+  'blogposting',
+  'techarticle',
+  'scholarlyarticle',
+  'howto',
+  'organization',
+  'corporation',
+  'localbusiness',
+  'website',
+  'webpage',
+  'aboutpage',
+  'contactpage',
+  'collectionpage',
+  'itemlist',
+  'breadcrumblist',
+  'service',
+  'dataset',
+  'course',
+  'videoobject',
+  'review',
+]);
+
+export function stripXmlIllegalChars(str) {
+  if (!str) return '';
+  // XML 1.0 valid chars: #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]
+  return String(str).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/g, '');
+}
+
+export function sanitizeUrlForDisplay(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '(inline-html)';
+  const trimmed = stripXmlIllegalChars(rawUrl.trim());
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return trimmed.split(/[?#]/)[0] || trimmed;
+  }
+  try {
+    const u = new URL(trimmed);
+    u.username = '';
+    u.password = '';
+    u.hash = '';
+    if (u.search) {
+      const keys = [...new Set([...u.searchParams.keys()])];
+      u.search = '';
+      const queryHint = keys.length > 0 ? `?${keys.slice(0, 3).map((k) => `${k}=...`).join('&')}` : '';
+      return `${u.origin}${u.pathname}${queryHint}`;
+    }
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return trimmed.split(/[?#]/)[0] || trimmed;
+  }
+}
+
+function isValidXmlCodePoint(cp) {
+  return (
+    cp === 0x09 ||
+    cp === 0x0a ||
+    cp === 0x0d ||
+    (cp >= 0x20 && cp <= 0xd7ff) ||
+    (cp >= 0xe000 && cp <= 0xfffd) ||
+    (cp >= 0x10000 && cp <= 0x10ffff)
+  );
+}
+
+export function decodeHtmlEntities(input) {
+  if (!input) return '';
+  const decoded = String(input)
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&ndash;|&mdash;/gi, '-')
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return isValidXmlCodePoint(cp) ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d{1,7});/g, (_, dec) => {
+      const cp = parseInt(dec, 10);
+      return isValidXmlCodePoint(cp) ? String.fromCodePoint(cp) : '';
+    });
+  return stripXmlIllegalChars(decoded);
+}
+
+function isWideCodePoint(cp) {
+  return (
+    (cp >= 0x2e80 && cp <= 0x9fff) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0xff01 && cp <= 0xff60) ||
+    (cp >= 0xffe0 && cp <= 0xffe6) ||
+    (cp >= 0xac00 && cp <= 0xd7af) ||
+    (cp >= 0x3040 && cp <= 0x30ff)
+  );
+}
+
+export function weightedCharLength(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  let total = 0;
+  for (const ch of clean) {
+    total += isWideCodePoint(ch.codePointAt(0) || 0) ? 2 : 1;
+  }
+  return total;
+}
+
+export function countWords(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return 0;
+  let cjkCount = 0;
+  let nonCjk = '';
+  for (const ch of clean) {
+    if (isWideCodePoint(ch.codePointAt(0) || 0)) {
+      cjkCount += 1;
+      nonCjk += ' ';
+    } else {
+      nonCjk += ch;
+    }
+  }
+  const matches = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+  return (matches ? matches.length : 0) + cjkCount;
+}
+
+export function parseAttributes(attrString) {
+  const attrs = {};
+  if (!attrString) return attrs;
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m;
+  while ((m = re.exec(attrString)) !== null) {
+    const key = m[1].toLowerCase();
+    const hasValue = m[2] !== undefined || m[3] !== undefined || m[4] !== undefined;
+    const rawVal = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : (m[4] !== undefined ? m[4] : ''));
+    attrs[key] = hasValue ? decodeHtmlEntities(rawVal) : '';
+  }
+  return attrs;
+}
+
+/**
+ * Quote-aware HTML tag scanner so `>` inside attribute quotes (e.g. content="A > B")
+ * never prematurely terminates tag parsing.
+ */
+export function scanStartTags(html, targetTagName) {
+  const results = [];
+  const src = String(html || '');
+  const want = targetTagName ? targetTagName.toLowerCase() : null;
+  let i = 0;
+  const n = src.length;
+
+  while (i < n) {
+    const lt = src.indexOf('<', i);
+    if (lt === -1 || lt + 1 >= n) break;
+    const nextCh = src[lt + 1];
+    if (nextCh === '/' || nextCh === '!' || nextCh === '?') {
+      const gtSkip = src.indexOf('>', lt + 2);
+      i = gtSkip === -1 ? n : gtSkip + 1;
+      continue;
+    }
+    const nameMatch = src.slice(lt + 1, lt + 40).match(/^([a-zA-Z][a-zA-Z0-9:-]*)/);
+    if (!nameMatch) {
+      i = lt + 1;
+      continue;
+    }
+    const tagName = nameMatch[1].toLowerCase();
+    let j = lt + 1 + tagName.length;
+    let quote = null;
+    while (j < n) {
+      const ch = src[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= n) break;
+    if (!want || tagName === want) {
+      const rawAttrs = src.slice(lt + 1 + tagName.length, j).replace(/\/\s*$/, '');
+      results.push({
+        tagName,
+        attrs: parseAttributes(rawAttrs),
+        start: lt,
+        end: j + 1,
+      });
+    }
+    i = j + 1;
+  }
+  return results;
+}
+
+function stripHiddenElements(html) {
+  // Remove elements explicitly hidden with boolean `hidden` or `aria-hidden="true"` (except img checked separately)
+  return String(html || '').replace(
+    /<(div|section|article|p|span|aside|main)\b[^>]*(?:\bhidden\b|\baria-hidden\s*=\s*["']?true["']?)[^>]*>[\s\S]*?<\/\1>/gi,
+    ' ',
+  );
+}
+
+export function stripHtmlToText(fragment) {
+  if (!fragment) return '';
+  const withoutHidden = stripHiddenElements(
+    String(fragment)
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '),
+  )
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|li|tr|td|th|h[1-6]|section|article|header|footer|blockquote)>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ');
+  return decodeHtmlEntities(withoutHidden).replace(/\s+/g, ' ').trim();
+}
+
+function hasSchemaOrgContext(ctx) {
+  if (!ctx) return false;
+  if (typeof ctx === 'string') {
+    return /^https?:\/\/(www\.)?schema\.org\/?$/i.test(ctx.trim());
+  }
+  if (Array.isArray(ctx)) {
+    return ctx.some(hasSchemaOrgContext);
+  }
+  if (typeof ctx === 'object') {
+    const vocab = ctx['@vocab'] || '';
+    return typeof vocab === 'string' && /^https?:\/\/(www\.)?schema\.org\/?$/i.test(vocab.trim());
+  }
+  return false;
+}
+
+export function extractJsonLdSchemas(rawHtml) {
+  const withoutComments = String(rawHtml || '').replace(/<!--[\s\S]*?-->/g, '');
+  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  const recognizedInSchemaOrg = [];
+  let validBlocks = 0;
+  let invalidBlocks = 0;
+  let hasSchemaContext = false;
+
+  const walk = (node, inheritedSchemaCtx) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, inheritedSchemaCtx);
+      return;
+    }
+    const localHasCtx = Object.prototype.hasOwnProperty.call(node, '@context')
+      ? hasSchemaOrgContext(node['@context'])
+      : inheritedSchemaCtx;
+    if (localHasCtx) hasSchemaContext = true;
+
+    if (localHasCtx && node['@type']) {
+      const rawTypes = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
+      for (const t of rawTypes) {
+        if (typeof t === 'string' && t.trim()) {
+          const cleanType = t.trim().replace(/^https?:\/\/(www\.)?schema\.org\//i, '');
+          if (RECOGNIZED_SCHEMA_TYPES.has(cleanType.toLowerCase())) {
+            recognizedInSchemaOrg.push(cleanType);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(node['@graph'])) {
+      for (const g of node['@graph']) walk(g, localHasCtx);
+    }
+    if (node.mainEntity) walk(node.mainEntity, localHasCtx);
+  };
+
+  let m;
+  while ((m = scriptRe.exec(withoutComments)) !== null) {
+    const attrs = parseAttributes(m[1]);
+    const typeAttr = String(attrs.type || '').toLowerCase().split(';')[0].trim();
+    if (typeAttr !== 'application/ld+json') continue;
+    const content = m[2].trim();
+    if (!content) continue;
+    try {
+      const parsed = JSON.parse(content);
+      validBlocks += 1;
+      walk(parsed, false);
+    } catch {
+      invalidBlocks += 1;
+    }
+  }
+
+  return {
+    validBlocks,
+    invalidBlocks,
+    hasSchemaContext,
+    recognizedTypes: [...new Set(recognizedInSchemaOrg)],
+  };
+}
+
+function matchRobotsPattern(pathAndQuery, pattern) {
+  if (!pattern) return false;
+  let regexStr = '^';
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '*') regexStr += '.*';
+    else if (ch === '$' && i === pattern.length - 1) regexStr += '$';
+    else regexStr += ch.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  }
+  try {
+    return new RegExp(regexStr).test(pathAndQuery);
+  } catch {
+    return pathAndQuery.startsWith(pattern);
+  }
+}
+
+export function evaluateRobotsTxtForBots(robotsTxt, targetPath = '/', bots = AI_AND_SEARCH_BOTS) {
+  if (!robotsTxt || typeof robotsTxt !== 'string') {
+    return { blockedBots: [], allowedBots: [...bots] };
+  }
+  const groups = [];
+  let currentGroup = null;
+  let seenRuleInGroup = false;
+
+  for (const rawLine of robotsTxt.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const colon = line.indexOf(':');
+    if (colon === -1) continue;
+    const field = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+
+    if (field === 'user-agent') {
+      if (!currentGroup || seenRuleInGroup) {
+        currentGroup = { agents: [], rules: [] };
+        groups.push(currentGroup);
+        seenRuleInGroup = false;
+      }
+      if (value) {
+        // Normalize trailing wildcard like `Googlebot*` -> `googlebot` (unless `*` itself)
+        const token = value === '*' ? '*' : value.toLowerCase().replace(/\*+$/, '').trim();
+        if (token) currentGroup.agents.push(token);
+      }
+    } else if ((field === 'allow' || field === 'disallow') && currentGroup) {
+      seenRuleInGroup = true;
+      currentGroup.rules.push({ type: field, pattern: value });
+    }
+  }
+
+  const blockedBots = [];
+  const allowedBots = [];
+  const normalizedPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+
+  for (const bot of bots) {
+    const botLower = bot.toLowerCase();
+    const specificGroups = groups.filter((g) =>
+      g.agents.some((a) => a !== '*' && (a === botLower || botLower.startsWith(a))),
+    );
+    const applicableGroups = specificGroups.length > 0
+      ? specificGroups
+      : groups.filter((g) => g.agents.includes('*'));
+
+    const rules = applicableGroups.flatMap((g) => g.rules);
+    let bestRule = null;
+    let bestLen = -1;
+
+    for (const rule of rules) {
+      if (!rule.pattern) continue;
+      if (matchRobotsPattern(normalizedPath, rule.pattern)) {
+        const len = rule.pattern.length;
+        if (len > bestLen || (len === bestLen && rule.type === 'allow')) {
+          bestRule = rule;
+          bestLen = len;
+        }
+      }
+    }
+
+    if (bestRule && bestRule.type === 'disallow') blockedBots.push(bot);
+    else allowedBots.push(bot);
+  }
+
+  return { blockedBots, allowedBots };
+}
+
+export function evaluateXRobotsTagHeader(xRobotsTag, bots = AI_AND_SEARCH_BOTS) {
+  if (!xRobotsTag || typeof xRobotsTag !== 'string') return [];
+  const botSet = new Set(bots.map((b) => b.toLowerCase()));
+  const hits = [];
+  // X-Robots-Tag can have comma-separated directives or `botname: directive1, directive2`
+  // Split segments by newline or semicolon, and inspect `agent: rules` prefixes
+  const segments = xRobotsTag.split(/[\r\n;]+/).map((s) => s.trim()).filter(Boolean);
+  for (const seg of segments) {
+    const colonIdx = seg.indexOf(':');
+    if (colonIdx !== -1) {
+      const agent = seg.slice(0, colonIdx).trim().toLowerCase();
+      const rest = seg.slice(colonIdx + 1).toLowerCase();
+      if ((agent === 'all' || agent === '*' || botSet.has(agent)) && /\b(noindex|none)\b/.test(rest)) {
+        hits.push(`x-robots-tag(${agent}):noindex`);
+      }
+    } else if (/\b(noindex|none)\b/i.test(seg)) {
+      hits.push('x-robots-tag:noindex');
+    }
+  }
+  return hits;
+}
+
+function normalizeHostSimple(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function normalizeComparablePageUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    u.hash = '';
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const p = u.pathname.replace(/\/+$/, '') || '/';
+    return `${host}${p}${u.search}`;
+  } catch {
+    return '';
+  }
+}
+
+function classifyBodyLinks(bodyHtml, baseUrl) {
+  const baseHost = baseUrl ? normalizeHostSimple(baseUrl) : '';
+  const selfKey = baseUrl ? normalizeComparablePageUrl(baseUrl) : '';
+  const aTags = scanStartTags(bodyHtml, 'a');
+  let internalCount = 0;
+  let externalCount = 0;
+
+  for (const tag of aTags) {
+    const href = String(tag.attrs.href || '').trim();
+    if (!href || href.startsWith('#') || /^(javascript|mailto|tel|data|blob):/i.test(href)) continue;
+    if (SHARE_OR_AUTH_URL_PATTERNS.some((re) => re.test(href))) continue;
+
+    if (/^https?:\/\//i.test(href) || href.startsWith('//')) {
+      const fullUrl = href.startsWith('//') ? `https:${href}` : href;
+      if (SHARE_OR_AUTH_URL_PATTERNS.some((re) => re.test(fullUrl))) continue;
+      if (selfKey && normalizeComparablePageUrl(fullUrl) === selfKey) continue;
+      const linkHost = normalizeHostSimple(fullUrl);
+      if (!linkHost) continue;
+      const sameSite =
+        baseHost &&
+        (linkHost === baseHost ||
+          linkHost.endsWith(`.${baseHost}`) ||
+          baseHost.endsWith(`.${linkHost}`));
+      if (sameSite) internalCount += 1;
+      else externalCount += 1;
+    } else {
+      if (baseUrl) {
+        try {
+          const resolved = new URL(href, baseUrl).href;
+          if (selfKey && normalizeComparablePageUrl(resolved) === selfKey) continue;
+        } catch {
+          // keep relative link
+        }
+      }
+      internalCount += 1;
+    }
+  }
+
+  return { internalCount, externalCount };
+}
+
+function findAnswerFirstParagraph(bodyHtml) {
+  // Scope to <main> or <article> when present, and strip <footer>/<nav>/<aside>
+  const mainMatch = bodyHtml.match(/<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i);
+  const scoped = (mainMatch ? mainMatch[2] : bodyHtml).replace(
+    /<(footer|nav|aside)\b[^>]*>[\s\S]*?<\/\1>/gi,
+    ' ',
+  );
+  const h1Match = /<h1\b[^>]*>[\s\S]*?<\/h1>/i.exec(scoped);
+  if (!h1Match) {
+    return { foundH1: false, words: 0 };
+  }
+  const afterH1 = scoped.slice(h1Match.index + h1Match[0].length);
+  // Match <p> closed either by </p> or by the next block-level tag (HTML5 optional </p>)
+  const pRe = /<p\b[^>]*>([\s\S]*?)(?=<\/p>|<p\b|<h[1-6]\b|<div\b|<table\b|<ul\b|<ol\b|<section\b|<article\b|<blockquote\b|$)/gi;
+  let firstNonEmptyWords = 0;
+  let m;
+  while ((m = pRe.exec(afterH1)) !== null) {
+    const txt = stripHtmlToText(m[1]);
+    if (!txt) continue;
+    const words = countWords(txt);
+    if (words === 0) continue;
+    if (!firstNonEmptyWords) firstNonEmptyWords = words;
+    if (words >= 8) {
+      return { foundH1: true, words };
+    }
+  }
+  return { foundH1: true, words: firstNonEmptyWords };
+}
+
+export function evaluateSeoGeoCore({
+  html = '',
+  url = '',
+  status = 200,
+  reachable = true,
+  isLocalFile = false,
+  contentType = 'text/html',
+  robotsTxt = '',
+  robotsTxtStatus = 200,
+  xRobotsTag = '',
+  rawFetchFailed = false,
+  domStats = null,
+  auditedAt = new Date().toISOString(),
+} = {}) {
+  const rawHtml = String(html || '');
+  const noComments = rawHtml.replace(/<!--[\s\S]*?-->/g, ' ');
+  const noScriptsStyles = noComments.replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+
+  const headMatch = noScriptsStyles.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+  const headHtml = headMatch ? headMatch[1] : noScriptsStyles.replace(/<body\b[^>]*>[\s\S]*?<\/body>/gi, ' ');
+  const bodyMatch = noScriptsStyles.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyHtml = bodyMatch ? bodyMatch[1] : noScriptsStyles.replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ');
+
+  // 1. HTTP 200 / Reachable HTML (10 pts)
+  const isHtmlMime = !contentType || /\b(text\/html|application\/xhtml\+xml)\b/i.test(contentType);
+  const httpPassed =
+    !rawFetchFailed &&
+    Boolean(reachable) &&
+    status >= 200 &&
+    status < 300 &&
+    isHtmlMime &&
+    rawHtml.trim().length > 0;
+  let statusLabel = isLocalFile
+    ? (httpPassed ? 'Local HTML OK' : 'Unreadable file')
+    : (rawFetchFailed ? 'Raw fetch failed' : (reachable ? (isHtmlMime ? `HTTP ${status}` : 'Non-HTML MIME') : 'Unreachable'));
+
+  // 2. <title> length 30-60 weighted chars (8 pts)
+  const titleMatch = headHtml.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || noScriptsStyles.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const titleText = titleMatch ? stripHtmlToText(titleMatch[1]) : '';
+  const titleLen = weightedCharLength(titleText);
+  const titlePassed = !rawFetchFailed && titleLen >= 30 && titleLen <= 60;
+  let titleFix = 'OK';
+  if (rawFetchFailed) {
+    titleFix = 'Verify <title> over an HTTP(S) page response (raw server HTML could not be fetched).';
+  } else if (!titleText) {
+    titleFix = 'Add a descriptive <title> tag between 30 and 60 weighted characters.';
+  } else if (titleLen < 30) {
+    titleFix = `Expand <title> from ${titleLen} to 30-60 weighted chars with primary topic and brand.`;
+  } else if (titleLen > 60) {
+    titleFix = `Trim <title> from ${titleLen} to 30-60 weighted chars to prevent SERP truncation.`;
+  }
+
+  // 3. Single descriptive <h1> (8 pts)
+  const visibleBodyHtml = stripHiddenElements(bodyHtml);
+  const h1Matches = [...visibleBodyHtml.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
+  const h1Texts = h1Matches.map((m) => stripHtmlToText(m[1])).filter(Boolean);
+  const h1Count = h1Matches.length;
+  const primaryH1 = h1Texts[0] || '';
+  const primaryH1Len = weightedCharLength(primaryH1);
+  const h1Passed = !rawFetchFailed && h1Count === 1 && primaryH1Len >= 10;
+  let h1Fix = 'OK';
+  if (rawFetchFailed) {
+    h1Fix = 'Raw server HTML fetch failed; verify static <h1> directly via HTTP.';
+  } else if (h1Count === 0) {
+    h1Fix = domStats && domStats.domH1Count > 0
+      ? '<h1> only exists in client JS DOM. Server-render a single descriptive <h1> in static HTML.'
+      : 'Add exactly one descriptive <h1> tag (>=10 chars) matching page search intent.';
+  } else if (h1Count > 1) {
+    h1Fix = `Demote ${h1Count - 1} extra <h1> tag(s) to <h2> so the page has a single primary <h1>.`;
+  } else if (primaryH1Len < 10) {
+    h1Fix = `Make <h1> more descriptive (currently ${primaryH1Len} weighted chars; aim for >=10).`;
+  }
+
+  // 4. Meta description 70-160 chars (8 pts) - quote-aware tag scanning!
+  const headMetas = scanStartTags(headHtml, 'meta').map((t) => t.attrs);
+  const descMeta = headMetas.find((a) => String(a.name || '').toLowerCase() === 'description');
+  const metaDesc = descMeta ? String(descMeta.content || '').replace(/\s+/g, ' ').trim() : '';
+  const metaDescLen = weightedCharLength(metaDesc);
+  const metaDescPassed = !rawFetchFailed && metaDescLen >= 70 && metaDescLen <= 160;
+  let metaDescFix = 'OK';
+  if (rawFetchFailed) {
+    metaDescFix = 'Raw server HTML fetch failed; verify <meta name="description"> over HTTP.';
+  } else if (!metaDesc) {
+    metaDescFix = 'Add <meta name="description" content="..."> summarizing value in 70-160 characters.';
+  } else if (metaDescLen < 70) {
+    metaDescFix = `Expand meta description from ${metaDescLen} to 70-160 weighted chars.`;
+  } else if (metaDescLen > 160) {
+    metaDescFix = `Shorten meta description from ${metaDescLen} to 70-160 weighted chars.`;
+  }
+
+  // 5. Canonical tag present in <head> (single, absolute https?://) (8 pts)
+  const headCanonicals = scanStartTags(headHtml, 'link')
+    .map((t) => t.attrs)
+    .filter((a) => String(a.rel || '').toLowerCase().split(/\s+/).includes('canonical'));
+  const bodyCanonicals = headMatch
+    ? scanStartTags(bodyHtml, 'link')
+        .map((t) => t.attrs)
+        .filter((a) => String(a.rel || '').toLowerCase().split(/\s+/).includes('canonical'))
+    : [];
+  const canonicalHref = headCanonicals[0] ? String(headCanonicals[0].href || '').trim() : '';
+  const canonicalIsAbsolute = /^https?:\/\/.+/i.test(canonicalHref);
+  const canonicalPassed =
+    !rawFetchFailed &&
+    headCanonicals.length === 1 &&
+    bodyCanonicals.length === 0 &&
+    canonicalIsAbsolute;
+  let canonicalValue = 'Missing';
+  let canonicalFix = 'OK';
+  if (rawFetchFailed) {
+    canonicalValue = 'Unverified';
+    canonicalFix = 'Raw server HTML fetch failed; verify <link rel="canonical"> over HTTP.';
+  } else if (headCanonicals.length > 1 || bodyCanonicals.length > 0) {
+    canonicalValue = headCanonicals.length > 1 ? `${headCanonicals.length} canonicals` : 'In <body> (invalid)';
+    canonicalFix = 'Keep exactly one <link rel="canonical" href="https://..."> inside <head> (remove body or duplicate canonicals).';
+  } else if (!canonicalHref) {
+    canonicalValue = 'Missing';
+    canonicalFix = 'Add <link rel="canonical" href="https://yourdomain.com/path"> inside <head>.';
+  } else if (!canonicalIsAbsolute) {
+    canonicalValue = 'Relative URL';
+    canonicalFix = `Convert relative canonical "${canonicalHref}" to an absolute https:// URL.`;
+  } else {
+    canonicalValue = 'Absolute URL';
+  }
+
+  // 6. Server-side static HTML body word count (>=300 words without JS) (10 pts)
+  const staticWords = countWords(stripHtmlToText(visibleBodyHtml));
+  const domWords = domStats && Number.isFinite(Number(domStats.domWords)) ? Number(domStats.domWords) : staticWords;
+  const wordsPassed = !rawFetchFailed && staticWords >= 300;
+  const jsOnlyGap = !rawFetchFailed && domStats && domWords >= 300 && staticWords < 300;
+  let wordsValue = rawFetchFailed
+    ? 'Unverified (no raw)'
+    : (domStats ? `${staticWords} raw / ${domWords} DOM` : `${staticWords} static words`);
+  let wordsFix = 'OK';
+  if (rawFetchFailed) {
+    wordsFix = 'Raw HTTP fetch unavailable on this tab; run `npx open-backlink-kit audit-url <url>` to verify static word count.';
+  } else if (jsOnlyGap) {
+    wordsFix = `CSR Gap: Live DOM has ${domWords} words, but Raw HTML has only ${staticWords}. Pre-render >=300 static words for AI crawlers.`;
+  } else if (!wordsPassed) {
+    wordsFix = `Render core copy in static server HTML (found ${staticWords} words; need >=300 so AI crawlers without JS can index it).`;
+  }
+
+  // 7. Semantic <table> present (requires actual <tr> and <th> header cells) (8 pts)
+  const tables = [...visibleBodyHtml.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)];
+  const tablesWithRows = tables.filter((m) => /<tr\b/i.test(m[1]) && /<(th|td)\b/i.test(m[1]));
+  const tablesWithTh = tablesWithRows.filter((m) => /<th\b/i.test(m[1]));
+  const tablePassed = !rawFetchFailed && tablesWithTh.length >= 1;
+  let tableFix = 'OK';
+  if (rawFetchFailed) {
+    tableFix = 'Raw HTTP fetch unavailable; verify static <table> over HTTP.';
+  } else if (tablesWithRows.length === 0) {
+    tableFix = 'Add a semantic <table> (<thead>/<th>/<tbody>) comparing specs, benchmarks, or key takeaways for Bing/Copilot grounding.';
+  } else if (tablesWithTh.length === 0) {
+    tableFix = 'Add <th> column header cells inside <thead> so search and AI parsers extract structured rows accurately.';
+  }
+
+  // 8. Schema.org JSON-LD present (10 pts)
+  const schema = extractJsonLdSchemas(rawHtml);
+  const schemaPassed =
+    !rawFetchFailed &&
+    schema.validBlocks >= 1 &&
+    schema.invalidBlocks === 0 &&
+    schema.hasSchemaContext &&
+    schema.recognizedTypes.length >= 1;
+  let schemaFix = 'OK';
+  if (rawFetchFailed) {
+    schemaFix = 'Raw HTTP fetch unavailable; verify static JSON-LD over HTTP.';
+  } else if (schema.invalidBlocks > 0) {
+    schemaFix = `Fix syntax error in ${schema.invalidBlocks} malformed <script type="application/ld+json"> block(s).`;
+  } else if (schema.validBlocks === 0) {
+    schemaFix = 'Add Schema.org JSON-LD (<script type="application/ld+json">) using Article, FAQPage, Product, or SoftwareApplication.';
+  } else if (!schema.hasSchemaContext) {
+    schemaFix = 'Set "@context": "https://schema.org" inside your JSON-LD structured data.';
+  } else if (schema.recognizedTypes.length === 0) {
+    schemaFix = 'Include a standard Schema.org "@type" (e.g. Article, FAQPage, Product, SoftwareApplication, Organization).';
+  }
+
+  // 9. Internal & external citations present (8 pts)
+  const effectiveBaseUrl = /^https?:\/\//i.test(url) ? url : (canonicalIsAbsolute ? canonicalHref : '');
+  const linksInfo = classifyBodyLinks(visibleBodyHtml, effectiveBaseUrl);
+  const linksPassed = !rawFetchFailed && linksInfo.internalCount >= 1 && linksInfo.externalCount >= 1;
+  let linksFix = 'OK';
+  if (rawFetchFailed) {
+    linksFix = 'Raw HTTP fetch unavailable; verify static links over HTTP.';
+  } else if (linksInfo.internalCount === 0 && linksInfo.externalCount === 0) {
+    linksFix = 'Add internal hub/spoke links and at least 1 external citation to an authoritative primary source.';
+  } else if (linksInfo.internalCount === 0) {
+    linksFix = 'Add at least 1 internal <a href="..."> link connecting this page to related topic pages.';
+  } else if (linksInfo.externalCount === 0) {
+    linksFix = 'Cite at least 1 authoritative external source (<a href="https://...">) to strengthen E-E-A-T and GEO trust.';
+  }
+
+  // 10. Images alt attribute coverage (6 pts)
+  // Per W3C WAI: explicit empty alt="" marks decorative images; missing alt attribute or whitespace-only alt="  " fails.
+  const imgTags = scanStartTags(visibleBodyHtml, 'img').map((t) => t.attrs);
+  let totalImgs = 0;
+  let validAltImgs = 0;
+  for (const img of imgTags) {
+    totalImgs += 1;
+    const hasAltAttr = Object.prototype.hasOwnProperty.call(img, 'alt');
+    if (!hasAltAttr) continue;
+    const rawAlt = String(img.alt);
+    // Valid if explicitly decorative `alt=""` OR non-empty trimmed descriptive text
+    if (rawAlt === '' || rawAlt.trim().length > 0) {
+      validAltImgs += 1;
+    }
+  }
+  const altRatio = totalImgs === 0 ? 100 : Math.round((validAltImgs / totalImgs) * 100);
+  const altPassed = !rawFetchFailed && (totalImgs === 0 ? true : (totalImgs < 10 ? validAltImgs === totalImgs : altRatio >= 90));
+  const missingAlt = totalImgs - validAltImgs;
+  const altFix = rawFetchFailed
+    ? 'Raw HTTP fetch unavailable; verify <img> alt attributes over HTTP.'
+    : (altPassed
+      ? 'OK'
+      : `Add descriptive alt="..." (or explicit alt="" for purely decorative graphics) to ${missingAlt} image(s) (${validAltImgs}/${totalImgs} covered).`);
+
+  // 11. robots meta / X-Robots-Tag / robots.txt AI crawler friendliness (8 pts)
+  const botMetaNames = new Set(['robots', ...AI_AND_SEARCH_BOTS.map((b) => b.toLowerCase())]);
+  const allMetas = scanStartTags(noScriptsStyles, 'meta').map((t) => t.attrs);
+  const metaBlocked = [];
+  for (const m of allMetas) {
+    const name = String(m.name || '').toLowerCase();
+    if (!botMetaNames.has(name)) continue;
+    if (/\b(noindex|none)\b/i.test(String(m.content || ''))) {
+      metaBlocked.push(name === 'robots' ? 'meta:noindex' : `${name}:noindex`);
+    }
+  }
+  metaBlocked.push(...evaluateXRobotsTagHeader(xRobotsTag, AI_AND_SEARCH_BOTS));
+
+  let targetPath = '/';
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsedUrl = new URL(url);
+      targetPath = `${parsedUrl.pathname || '/'}${parsedUrl.search || ''}`;
+    } catch {
+      targetPath = '/';
+    }
+  }
+
+  // RFC 9309: 2xx = parse rules; 4xx (except 429) = allow all; 5xx / 429 / 0 (network error on live URL) = unverified/unreachable!
+  const robotsFetchUnverified =
+    !isLocalFile &&
+    !rawFetchFailed &&
+    (robotsTxtStatus === 0 || robotsTxtStatus === 429 || robotsTxtStatus >= 500);
+
+  const robotsEval = evaluateRobotsTxtForBots(robotsTxt, targetPath, AI_AND_SEARCH_BOTS);
+  const robotsPassed =
+    !rawFetchFailed &&
+    !robotsFetchUnverified &&
+    metaBlocked.length === 0 &&
+    robotsEval.blockedBots.length === 0;
+
+  let robotsValue = `${robotsEval.allowedBots.length}/${AI_AND_SEARCH_BOTS.length} bots allowed`;
+  let robotsFix = 'OK';
+  if (rawFetchFailed) {
+    robotsValue = 'Unverified';
+    robotsFix = 'Raw HTTP fetch unavailable; verify robots directives over HTTP.';
+  } else if (metaBlocked.length > 0) {
+    robotsValue = `Blocked (${metaBlocked[0]})`;
+    robotsFix = `Remove noindex directive (${metaBlocked.join(', ')}) so search and AI engines can index this page.`;
+  } else if (robotsFetchUnverified) {
+    robotsValue = robotsTxtStatus ? `robots.txt HTTP ${robotsTxtStatus}` : 'robots.txt unreachable';
+    robotsFix = `Ensure /robots.txt returns HTTP 200 (or 404 if unused); crawlers suspend indexing on 5xx/unreachable robots.txt (${robotsValue}).`;
+  } else if (robotsEval.blockedBots.length > 0) {
+    robotsValue = `Blocked: ${robotsEval.blockedBots.slice(0, 3).join(', ')}`;
+    robotsFix = `Allow ${robotsEval.blockedBots.join(', ')} in /robots.txt so AI search and grounding engines can cite your page.`;
+  }
+
+  // 12. Answer-First opening paragraph length (40-100 words after H1) (8 pts)
+  const intro = findAnswerFirstParagraph(visibleBodyHtml);
+  const introPassed = !rawFetchFailed && intro.foundH1 && intro.words >= 40 && intro.words <= 100;
+  let introFix = 'OK';
+  if (rawFetchFailed) {
+    introFix = 'Raw HTTP fetch unavailable; verify opening paragraph over HTTP.';
+  } else if (!intro.foundH1) {
+    introFix = 'Add an <h1> followed immediately by a 40-100 word Answer-First summary <p>.';
+  } else if (intro.words === 0) {
+    introFix = 'Place a 40-100 word direct-answer <p> paragraph right after <h1> for AI citation extraction.';
+  } else if (intro.words < 40) {
+    introFix = `Expand opening <p> after <h1> from ${intro.words} to 40-100 words so it stands alone as a citable answer.`;
+  } else if (intro.words > 100) {
+    introFix = `Tighten opening <p> after <h1> from ${intro.words} to 40-100 words; split supporting details into a second paragraph.`;
+  }
+
+  const checks = [
+    {
+      number: 1,
+      id: 'http_status',
+      label: 'HTTP 200 / Reachable',
+      passed: httpPassed,
+      weight: 10,
+      earned: httpPassed ? 10 : 0,
+      value: statusLabel,
+      fix: httpPassed ? 'OK' : `Ensure target URL returns HTTP 200 OK with text/html payload (got ${statusLabel}).`,
+    },
+    {
+      number: 2,
+      id: 'title_length',
+      label: '<title> Length (30-60 chars)',
+      passed: titlePassed,
+      weight: 8,
+      earned: titlePassed ? 8 : 0,
+      value: rawFetchFailed ? 'Unverified' : (titleText ? `${titleLen} weighted chars` : 'Missing'),
+      fix: titleFix,
+    },
+    {
+      number: 3,
+      id: 'single_h1',
+      label: 'Single Descriptive <h1>',
+      passed: h1Passed,
+      weight: 8,
+      earned: h1Passed ? 8 : 0,
+      value: rawFetchFailed
+        ? 'Unverified'
+        : (h1Count === 1
+          ? `1 H1 (${primaryH1Len} chars)`
+          : (domStats ? `${h1Count} raw / ${domStats.domH1Count ?? h1Count} DOM` : `${h1Count} H1 tags`)),
+      fix: h1Fix,
+    },
+    {
+      number: 4,
+      id: 'meta_description',
+      label: 'Meta Description (70-160 chars)',
+      passed: metaDescPassed,
+      weight: 8,
+      earned: metaDescPassed ? 8 : 0,
+      value: rawFetchFailed ? 'Unverified' : (metaDesc ? `${metaDescLen} weighted chars` : 'Missing'),
+      fix: metaDescFix,
+    },
+    {
+      number: 5,
+      id: 'canonical_tag',
+      label: 'Canonical Tag Present',
+      passed: canonicalPassed,
+      weight: 8,
+      earned: canonicalPassed ? 8 : 0,
+      value: canonicalValue,
+      fix: canonicalFix,
+    },
+    {
+      number: 6,
+      id: 'static_word_count',
+      label: 'Server-Side HTML Words (>=300)',
+      passed: wordsPassed,
+      weight: 10,
+      earned: wordsPassed ? 10 : 0,
+      value: wordsValue,
+      fix: wordsFix,
+    },
+    {
+      number: 7,
+      id: 'semantic_table',
+      label: 'Semantic <table> (Bing/Copilot)',
+      passed: tablePassed,
+      weight: 8,
+      earned: tablePassed ? 8 : 0,
+      value: rawFetchFailed
+        ? 'Unverified'
+        : (tablePassed
+          ? `${tablesWithTh.length} structured table(s)`
+          : (tablesWithRows.length > 0 ? 'Missing <th> headers' : '0 tables')),
+      fix: tableFix,
+    },
+    {
+      number: 8,
+      id: 'schema_json_ld',
+      label: 'Schema.org JSON-LD Present',
+      passed: schemaPassed,
+      weight: 10,
+      earned: schemaPassed ? 10 : 0,
+      value: rawFetchFailed
+        ? 'Unverified'
+        : (schema.recognizedTypes.length > 0
+          ? schema.recognizedTypes.slice(0, 3).join(', ')
+          : (schema.invalidBlocks > 0 ? 'Malformed JSON-LD' : 'Missing')),
+      fix: schemaFix,
+    },
+    {
+      number: 9,
+      id: 'citations_links',
+      label: 'Internal & External Citations',
+      passed: linksPassed,
+      weight: 8,
+      earned: linksPassed ? 8 : 0,
+      value: rawFetchFailed ? 'Unverified' : `${linksInfo.internalCount} int / ${linksInfo.externalCount} ext`,
+      fix: linksFix,
+    },
+    {
+      number: 10,
+      id: 'image_alt_coverage',
+      label: 'Image alt Attribute Coverage',
+      passed: altPassed,
+      weight: 6,
+      earned: altPassed ? 6 : 0,
+      value: rawFetchFailed
+        ? 'Unverified'
+        : (totalImgs === 0 ? '0 imgs (clean)' : `${validAltImgs}/${totalImgs} (${altRatio}%)`),
+      fix: altFix,
+    },
+    {
+      number: 11,
+      id: 'ai_crawler_robots',
+      label: 'AI & Search Crawler Access',
+      passed: robotsPassed,
+      weight: 8,
+      earned: robotsPassed ? 8 : 0,
+      value: robotsValue,
+      fix: robotsFix,
+    },
+    {
+      number: 12,
+      id: 'answer_first_intro',
+      label: 'Answer-First Intro (40-100w)',
+      passed: introPassed,
+      weight: 8,
+      earned: introPassed ? 8 : 0,
+      value: rawFetchFailed ? 'Unverified' : (intro.foundH1 ? `${intro.words} words after H1` : 'No H1 anchor'),
+      fix: introFix,
+    },
+  ];
+
+  const score = checks.reduce((sum, c) => sum + c.earned, 0);
+  const passedCount = checks.filter((c) => c.passed).length;
+  const failedCount = checks.length - passedCount;
+  const grade = score >= 95 ? 'A+' : (score >= 85 ? 'A' : (score >= 70 ? 'B' : (score >= 50 ? 'C' : 'D')));
+
+  const csrRisk = Boolean(
+    !rawFetchFailed &&
+      domStats &&
+      ((domWords >= 300 && staticWords < 300) ||
+        (domWords - staticWords > 180 && domWords > staticWords * 1.8) ||
+        (domStats.domH1Count > 0 && h1Count === 0)),
+  );
+
+  return {
+    target: url || '(inline-html)',
+    displayTarget: sanitizeUrlForDisplay(url || '(inline-html)'),
+    auditedAt: stripXmlIllegalChars(auditedAt),
+    score,
+    maxScore: 100,
+    grade,
+    passedCount,
+    failedCount,
+    totalChecks: checks.length,
+    rawFetchFailed: Boolean(rawFetchFailed),
+    staticWords,
+    domWords,
+    csrRisk,
+    metadata: {
+      title: titleText,
+      h1: primaryH1,
+      canonical: canonicalHref,
+      staticWordCount: staticWords,
+      schemaTypes: schema.recognizedTypes,
+      internalLinks: linksInfo.internalCount,
+      externalLinks: linksInfo.externalCount,
+    },
+    checks,
+  };
+}

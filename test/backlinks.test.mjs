@@ -205,7 +205,7 @@ test('CLI export-md exports tracker JSON into Markdown progress table', () => {
       env: { ...process.env, BACKLINKS_STATE_DIR: stateDir },
       encoding: 'utf8',
     });
-    assert.match(md, /# Backlink Progress Report — Acme SaaS \(acmesaas\.example\.com\)/);
+    assert.match(md, /# Backlink Progress Report - Acme SaaS \(acmesaas\.example\.com\)/);
     assert.match(md, /50 RD Milestone\*\*: 1\/50 Referring Domains \(2%\)/);
     assert.match(md, /\| 91 \| DEV\.to \|/);
     assert.match(md, /\| 96 \| org\/list#1 \|/);

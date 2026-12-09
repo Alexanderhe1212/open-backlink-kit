@@ -1,99 +1,185 @@
-# Open Backlink Kit
+# Open Backlink Kit v2.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success.svg)](package.json)
+[![MCP Ready](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-8A2BE2.svg)](src/mcp-server.mjs)
+[![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-10B981.svg)](chrome-extension/manifest.json)
 
-**Zero-dependency, multi-brand white-hat backlink discovery, anchor-risk auditing, live link verification, and official-API content syndication CLI + AI Agent Skill.**
+**Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit across 4 shareable surfaces: `npx` CLI, Zero-Config Local `MCP Server`, AI Agent `SKILL.md`, and Manifest V3 Chrome Extension.**
 
-Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Antigravity, Claude Code, Codex, Cursor) who want **high-DR white-hat backlinks and GEO third-party citations** without link farms, bloated dashboards, or $129/mo subscriptions.
+Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude Code, Cursor, Antigravity, Codex) who want **verifiable search + AI-citation readiness and DR 60+ white-hat authority** without bloated dependencies, link farms, or $129/mo subscriptions.
 
-> Maintained by [**BuyerNova**](https://buyernova.com) — also check out our 100% free, no-login [**Email Deliverability & SPF/DKIM/DMARC Tools Suite**](https://buyernova.com/tools).
-
----
-
-## Why Open Backlink Kit?
-
-- **3,500+ Junk-Free Targets Synced Automatically**: Pulls weekly curated directories, GitHub Awesome lists, subreddits, newsletters, and launch sites (from [`awesome-submitlist`](https://github.com/alvinunreal/awesome-submitlist)), with inferred platform DR (`github.com` 96, `reddit.com` 91, `dev.to` 91) so high-authority targets are never filtered out.
-- **Multi-Brand Isolation by Code**: Manage SaaS and B2B sites from one CLI without ever leaking domains, forbidden terms, or API keys across brands. Supports vertical-only private pools (`use_public_pool: false`).
-- **Anchor-Text & Cannibalization Guardrail**: Automatically flags when the same anchor points to multiple competing URLs or when exact-match commercial anchors exceed 40%.
-- **Verify What Is Actually Live**: `sync-prs` checks GitHub PR merge status via `gh`, and `audit-live` fetches every published backlink page to confirm `HTTP 200` and that your domain link is still present in HTML.
-- **Brand-Isolated Official-API Syndication**: Cross-post technical articles via official APIs (**DEV.to**, **LinkedIn Posts API**, **Bluesky AT Protocol**) with pre-publish isolation checks and `--dry-run`.
-- **AI Agent Ready**: Ships with [`SKILL.md`](SKILL.md) and a `handoff` command that generates a 28-day GSC & AI-citation review snapshot before context compaction.
+> Maintained by [**BuyerNova**](https://buyernova.com). Also try our free, no-login [**Domain Health & SPF/DKIM/DMARC Checker Suite**](https://buyernova.com/tools).
 
 ---
 
-## Quick Start
+## 4 Surfaces in One Zero-Dependency Repo
+
+1. **`npx` CLI (`audit-url`, `lock` / `locks`, `backlinks`, `syndicate`)**:
+   - **1-Second Zero-JS 12-Point SEO & GEO Auditor**: Audits live URLs or local `.html` files for Google Search Essentials, Bing/Copilot semantic `<table>` extraction, `Schema.org` JSON-LD, AI crawler `robots.txt` access (`GPTBot`, `OAI-SearchBot`, `PerplexityBot`, `ClaudeBot`, `Googlebot`, `Bingbot`), and Answer-First opening paragraphs.
+   - **Shareable Red/Green Scorecard SVG (`--card out.svg`)**: Exports a crisp `1080x1350` 1-page Red/Green visual scorecard ready to attach to GitHub PRs, client reports, X, or LinkedIn.
+   - **90-Day Transition Rank Cooldown Lock (`lock` / `locks` / `decide-lock`)**: Configurable editorial cooldown lock (default 90 days) that prevents impatient title/H1/slug churn while search engines recrawl and evaluate updates.
+   - **3,500+ White-Hat Backlink Targets + Live Verification + Official-API Syndication**: Multi-brand discovery, anchor-spam guardrails, GitHub PR status sync, live HTML link verification, and official REST syndication (DEV.to, LinkedIn, Bluesky).
+2. **Zero-Config Local `MCP Server` (`bin/open-seo-mcp`)**:
+   - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
+3. **AI Agent `SKILL.md` (`SKILL.md`)**:
+   - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
+4. **Chrome Extension MVP (`chrome-extension/`)**:
+   - **SEO & GEO One-Click Auditor** (Manifest V3): Compares **Live Rendered DOM vs Raw Server-Side HTML** in one click to catch CSR/JS-only invisibility, highlights Red/Green fixes, and downloads a `1080x1350` **PNG Scorecard** directly from the popup.
+
+---
+
+## 1. Quick Start (`npx` or Local CLI)
+
+Run directly with zero `npm install` overhead (pure Node.js 18+ built-ins):
+
+```bash
+# Audit any live URL or local HTML file + generate a 1080x1350 Red/Green SVG scorecard
+npx github:Alexanderhe1212/open-backlink-kit audit-url https://buyernova.com/tools --card scorecard.svg
+
+# Lock an optimized URL for 90 days so edits do not reset Google's Transition Rank window
+npx github:Alexanderhe1212/open-backlink-kit lock https://buyernova.com/tools --days 90 --reason "12/12 SEO+GEO pass"
+npx github:Alexanderhe1212/open-backlink-kit locks
+
+# Query curated DR 60+ free white-hat backlink targets immediately
+npx github:Alexanderhe1212/open-backlink-kit find --min-dr 60 --free-only --category saas --limit 10
+```
+
+Or clone locally for full multi-brand tracking and official-API syndication:
 
 ```bash
 git clone https://github.com/Alexanderhe1212/open-backlink-kit.git
 cd open-backlink-kit
-node bin/backlinks.mjs init          # creates brands.json from brands.example.json safely
 
-# 1. Sync 3,500+ curated public destinations
+node bin/backlinks.mjs audit-url ./landing.html --card ./scorecard.svg
+node bin/backlinks.mjs init
 node bin/backlinks.mjs sync
-
-# 2. Find free, DR 60+ targets not yet submitted for your brand
 node bin/backlinks.mjs find --brand acme-saas --min-dr 60 --free-only --limit 15
-
-# 3. Search high-DR GitHub Awesome lists by topic
-node bin/backlinks.mjs find --brand acme-saas --type github --query email --limit 10
-
-# 4. Generate 1-minute copy-paste cards for gated high-DR directories
-node bin/backlinks.mjs card --brand acme-saas --limit 3
 ```
+
+### The 12 SEO & GEO Signals Audited (`0-100` Score)
+
+| # | Pts | Signal | Why It Matters for Google, Bing & AI Search |
+| :-: | :-: | :--- | :--- |
+| 01 | 10 | **HTTP 200 / Reachable** | Confirms clean 2xx indexable response and non-empty static payload. |
+| 02 | 8 | **`<title>` Length (30-60 weighted chars)** | Prevents SERP truncation while packing primary topic + brand entity. |
+| 03 | 8 | **Single Descriptive `<h1>`** | Establishes unambiguous topical heading hierarchy (`>=10` weighted chars). |
+| 04 | 8 | **Meta Description (70-160 chars)** | Controls snippet summary when search engines render meta previews. |
+| 05 | 8 | **Canonical Tag Present** | Consolidates duplicate URL signals onto one absolute `https://` canonical. |
+| 06 | 10 | **Static HTML Words (`>=300` without JS)** | `GPTBot`, `ClaudeBot`, and `PerplexityBot` skip heavy client JS hydration. |
+| 07 | 8 | **Semantic `<table>` (`<thead>`/`<th>`)** | High-priority extraction format for Bing/Copilot grounding & Featured Snippets. |
+| 08 | 10 | **`Schema.org` JSON-LD Present** | Validates `Article`, `FAQPage`, `Product`, `SoftwareApplication`, etc. |
+| 09 | 8 | **Internal & External Citations** | Combines internal hub/spoke links with external primary-source citations. |
+| 10 | 6 | **Image `alt` Attribute Coverage** | Accessibility + Google Images / multimodal entity understanding. |
+| 11 | 8 | **AI & Search Crawler Access** | Verifies meta robots, `X-Robots-Tag`, and `/robots.txt` allow all 6 key bots. |
+| 12 | 8 | **Answer-First Intro (40-100w after `<h1>`)** | Self-contained opening definition/verdict sized for verbatim AI citation. |
 
 ---
 
-## CLI Command Reference
+## 2. Zero-Config Local `MCP Server` Setup
 
-### `bin/backlinks.mjs`
+Expose `audit_seo_geo_url`, `find_whitehat_backlinks`, and `check_90d_page_lock` to your AI coding assistant over standard JSON-RPC 2.0 `stdio`.
 
-| Command | What it does |
-| :--- | :--- |
-| `init` | Copies `brands.example.json` to `brands.json` in the current directory if it does not already exist (never overwrites). |
-| `sync` | Syncs the latest `destinations.json` (3,500+ curated sites) into local `state/`. |
-| `brands` | Lists all configured brands, pool counts, and `50 Referring Domains` progress. |
-| `find --brand <slug>` | Filters by `--min-dr`, `--free-only`, `--dofollow`, `--type`, `--category`, `--query`, automatically excluding tracked URLs & PR repos. |
-| `verify <url1> [url2...]` | Concurrent HTTP liveness check (`LIVE`, `WAF/BROWSER_ONLY`, `DEAD_OR_ERROR`). |
-| `import-csv --brand <slug> <file.csv>` | Imports competitor backlink exports (Bing Webmaster / Ahrefs CSV), deduplicating by domain and filtering by `--min-dr`. |
-| `track --brand <slug> --url <url> --status <status>` | Records `ready`, `submitted`, `published`, or `skipped` links with optional `--dr`, `--type`, `--target`, and `--anchor`. |
-| `sync-prs --brand <slug>` | Uses GitHub CLI (`gh`) to check all submitted GitHub PRs and automatically promote merged PRs to `published`. |
-| `audit-live --brand <slug>` | Fetches all `published` pages to verify `HTTP 200` and confirm your domain link is still present in HTML. |
-| `card --brand <slug>` | Outputs ready-to-paste directory submission cards for human 1-minute submission (never bypasses CAPTCHAs). |
-| `handoff --brand <slug>` | Generates a Markdown handoff snapshot with a 28-day GSC & AI-citation review checklist. |
-| `export-md --brand <slug> [--out <file.md>]` | Exports `state/tracker-<brand>.json` as a clean Markdown progress report with `50 RD` milestone and DR-sorted published/pending tables. |
-| `status [--brand <slug>]` | Prints funnel counts, `50 Referring Domains` milestone progress, and anchor-text guardrail status (`OK`/`WARN`). |
+### Claude Code
 
-### `bin/syndicate.mjs`
+```bash
+claude mcp add open-backlink-kit -- npx -y -p github:Alexanderhe1212/open-backlink-kit open-seo-mcp
+```
 
-Per-brand credentials live outside the repository at `~/.config/open-backlink-kit/tokens.json` (`chmod 600`):
+### Cursor / Antigravity (`mcp.json` or `mcp_config.json`)
 
 ```json
 {
-  "brands": {
-    "acme-saas": {
-      "devto_api_key": "YOUR_DEVTO_KEY",
-      "linkedin_access_token": "YOUR_LINKEDIN_TOKEN",
-      "linkedin_author_urn": "urn:li:person:YOUR_ID",
-      "bluesky_handle": "yourhandle.bsky.social",
-      "bluesky_app_password": "YOUR_APP_PASSWORD"
+  "mcpServers": {
+    "open-backlink-kit": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "-p",
+        "github:Alexanderhe1212/open-backlink-kit",
+        "open-seo-mcp"
+      ]
     }
   }
 }
 ```
 
-```bash
-node bin/syndicate.mjs check --brand acme-saas
-node bin/syndicate.mjs devto article.md --brand acme-saas --dry-run
-node bin/syndicate.mjs devto article.md --brand acme-saas
+*(If you cloned the repository locally, you can point `"command": "node"` and `"args": ["/path/to/open-backlink-kit/bin/open-seo-mcp"]` for instant offline startup.)*
+
+### Codex (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.open_backlink_kit]
+command = "node"
+args = ["/path/to/open-backlink-kit/bin/open-seo-mcp"]
 ```
 
 ---
 
-## Use as an AI Agent Skill
+## 3. Install as an AI Agent `SKILL.md`
 
-Copy [`SKILL.md`](SKILL.md) into your agent's skills directory (e.g., `.agents/skills/open-backlink-kit/SKILL.md` or `.claude/skills/open-backlink-kit/SKILL.md`) so your coding agent automatically follows the white-hat discovery, verification, and handoff workflow.
+Copy [`SKILL.md`](SKILL.md) into your workspace or global skills folder so your agent automatically checks 90-day locks, audits raw HTML, and runs white-hat backlink verification:
+
+```bash
+mkdir -p .agents/skills/open-backlink-kit
+curl -fsSL https://raw.githubusercontent.com/Alexanderhe1212/open-backlink-kit/main/SKILL.md \
+  -o .agents/skills/open-backlink-kit/SKILL.md
+```
+
+---
+
+## 4. Chrome Extension: SEO & GEO One-Click Auditor
+
+Located in [`chrome-extension/`](chrome-extension/) (or download `seo-geo-one-click-auditor-chrome-v2.0.0.zip` from [GitHub Releases](https://github.com/Alexanderhe1212/open-backlink-kit/releases)).
+
+### Features
+- **Live DOM vs Raw Server HTML Comparison**: Fetches `location.href` without JS execution and compares word count and headings against the live hydrated DOM, immediately flagging CSR / JS-only invisibility.
+- **12-Point Red/Green Checklist + Copyable Fixes**: Scores all 12 SEO & GEO checks (`0-100`) with 1-click **Copy Fix** and **Copy Fixes (Markdown)** buttons.
+- **1-Click Shareable PNG Scorecard**: Renders a crisp `1080x1350` Red/Green Scorecard PNG right inside `<canvas>` with zero external requests.
+- **Least-Privilege Manifest V3**: Uses only `activeTab` and `scripting` when clicked. Zero background tracking, zero remote code.
+
+### Load Unpacked in 15 Seconds
+1. Open `chrome://extensions` in Chrome, Brave, Arc, or Edge.
+2. Enable **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select the `chrome-extension/` folder.
+4. Pin **SEO & GEO One-Click Auditor** and click it on any webpage.
+
+---
+
+## Full CLI Command Reference
+
+### `bin/backlinks.mjs` (`npx open-backlink-kit <command>`)
+
+| Command | What it does |
+| :--- | :--- |
+| `audit-url <url-or-file> [--card out.svg] [--json]` | Runs the 12-point zero-JS SEO & GEO audit and optionally saves a `1080x1350` Red/Green SVG scorecard. |
+| `lock <url> [--days 90] [--reason "..."] [--unlock]` | Registers (or removes) a 90-day Transition Rank edit cooldown lock in `state/page-locks.json`. |
+| `decide-lock <url> [--days 90] [--reason "..."]` | Checks if a URL is locked (`HOLD_EDITS`) or unlocked (`SAFE_TO_EDIT`), optionally locking if unlocked. |
+| `locks [--json]` | Lists active locked pages (with days remaining) vs cooldown-completed unlocked pages. |
+| `init` | Copies `brands.example.json` to `brands.json` if it does not exist (never overwrites). |
+| `sync` | Downloads the latest `destinations.json` (3,500+ curated sites) into local `state/`. |
+| `brands` | Lists configured brands, pool counts, and `50 Referring Domains` milestone progress. |
+| `find [--brand <slug>]` | Filters targets by `--min-dr`, `--free-only`, `--dofollow`, `--type`, `--category`, `--query`. Works zero-config before `sync` using a curated starter pool. |
+| `verify <url1> [url2...]` | Concurrent HTTP liveness check (`LIVE`, `WAF/BROWSER_ONLY`, `DEAD_OR_ERROR`). |
+| `import-csv --brand <slug> <file.csv>` | Imports competitor backlink CSV exports (Bing Webmaster / Ahrefs), deduplicating by domain. |
+| `track --brand <slug> --url <url> --status <status>` | Records `ready`, `submitted`, `published`, or `skipped` links with `--dr`, `--target`, and `--anchor`. |
+| `sync-prs --brand <slug>` | Checks submitted GitHub PRs via `gh` and promotes merged PRs to `published`. |
+| `audit-live --brand <slug>` | Fetches all `published` pages to confirm `HTTP 200` and live HTML domain link presence. |
+| `card --brand <slug>` | Outputs ready-to-paste human directory submission cards (never bypasses CAPTCHAs). |
+| `handoff --brand <slug>` | Generates a Markdown handoff snapshot with a 28-day GSC & AI-citation review checklist. |
+| `export-md --brand <slug> [--out <file.md>]` | Exports `state/tracker-<brand>.json` as a DR-sorted Markdown progress report. |
+| `status [--brand <slug>]` | Prints funnel counts, `50 Referring Domains` progress, and anchor-text guardrail status. |
+
+### `bin/syndicate.mjs`
+
+Per-brand credentials live outside the repository at `~/.config/open-backlink-kit/tokens.json` (`chmod 600`):
+
+```bash
+node bin/syndicate.mjs check --brand acme-saas
+node bin/syndicate.mjs devto article.md --brand acme-saas --dry-run
+node bin/syndicate.mjs all article.md --brand acme-saas --dry-run
+```
 
 ---
 
@@ -107,9 +193,9 @@ npm test
 
 ## Maintained By
 
-Built and maintained by [**BuyerNova**](https://buyernova.com) — Local-First B2B Buyer Research & Export CRM.
+Built and maintained by [**BuyerNova**](https://buyernova.com), Local-First B2B Buyer Research & Export Workflow Software.
 
-If you run B2B outreach or manage sending domains, try our free, zero-login web utilities:
+Free, zero-login domain and deliverability diagnostics at [**buyernova.com/tools**](https://buyernova.com/tools):
 - [Domain Email Health & SPF/DKIM/DMARC Checker](https://buyernova.com/tools/domain-health-checker)
 - [SPF & DMARC Record Generator](https://buyernova.com/tools/spf-dmarc-record-generator)
 - [Cold Email Deliverability Checker](https://buyernova.com/tools/cold-email-deliverability-checker)

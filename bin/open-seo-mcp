@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args.includes('--help') || args.includes('-h')) {
+  process.stdout.write(
+    [
+      'open-seo-mcp (open-backlink-kit v2.0.0)',
+      'Zero-dependency local MCP Server over stdio (JSON-RPC 2.0).',
+      'Tools: audit_seo_geo_url, find_whitehat_backlinks, check_90d_page_lock',
+      'More free tools: https://buyernova.com/tools',
+      '',
+    ].join('\n'),
+  );
+  process.exit(0);
+}
+if (args.includes('--version') || args.includes('-v')) {
+  process.stdout.write('2.0.0\n');
+  process.exit(0);
+}
+import('../src/mcp-server.mjs').then((m) => {
+  m.startMcpServer();
+});

@@ -18,4 +18,6 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - run: npm test
       - run: node bin/backlinks.mjs --help
+      - run: node bin/audit-url.mjs --help
+      - run: node bin/open-seo-mcp --help
       - run: node bin/syndicate.mjs --help

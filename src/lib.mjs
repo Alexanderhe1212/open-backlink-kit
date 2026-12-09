@@ -1,5 +1,5 @@
 /**
- * Open Backlink Kit — Core Pure Utilities
+ * Open Backlink Kit - Core Pure Utilities
  * Zero external dependencies (Node.js 18+ built-ins only).
  */
 
@@ -380,7 +380,7 @@ export function formatTrackerMarkdown(records, brandProfile = {}, opts = {}) {
   const pending = sortByDrDesc((records || []).filter((r) => String(r?.status || '').toLowerCase() === 'submitted'));
 
   const lines = [
-    `# Backlink Progress Report — ${brandName}${domain ? ` (${domain})` : ''}`,
+    `# Backlink Progress Report - ${brandName}${domain ? ` (${domain})` : ''}`,
     '',
     `- **Generated**: ${dateStr}`,
     `- **${s.rdTarget} RD Milestone**: ${s.publishedReferringDomains}/${s.rdTarget} Referring Domains (${pct}%)`,

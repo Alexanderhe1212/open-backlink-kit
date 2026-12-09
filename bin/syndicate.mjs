@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Open Backlink Kit — Brand-Isolated Official-API Content Syndicator
+ * Open Backlink Kit v2.0 - Brand-Isolated Official-API Content Syndicator
  * Maintained by BuyerNova (https://buyernova.com/tools) | MIT License
  *
  * Supports official APIs only:
@@ -156,7 +156,7 @@ async function publishLinkedIn(brand, parsed, tokens, { isDryRun }) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
       'X-Restli-Protocol-Version': '2.0.0',
-      'Linkedin-Version': '202501',
+      'Linkedin-Version': process.env.LINKEDIN_API_VERSION || '202601',
     },
     body: JSON.stringify(payload),
   });
@@ -291,6 +291,11 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const invokedSyndicatePath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+if (
+  invokedSyndicatePath &&
+  fs.existsSync(invokedSyndicatePath) &&
+  fs.realpathSync(invokedSyndicatePath) === fs.realpathSync(fileURLToPath(import.meta.url))
+) {
   await main();
 }
