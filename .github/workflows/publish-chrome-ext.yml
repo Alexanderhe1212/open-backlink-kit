@@ -1,0 +1,57 @@
+name: Publish Chrome Extension to Web Store
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish-chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run full test suite before publishing
+        run: npm test
+
+      - name: Package Chrome Extension zip
+        run: |
+          cd chrome-extension
+          zip -q -r ../chrome-ext-release.zip manifest.json popup.html popup.css popup.js seo-geo-core.js seo-geo-fixes.js icon16.png icon48.png icon128.png
+
+      - name: Upload and publish to Chrome Web Store (when OAuth secrets are configured)
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID || 'cjihiidjikglbemcjnkmfgnmgihmkcfo' }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$CHROME_CLIENT_ID" ] || [ -z "$CHROME_CLIENT_SECRET" ] || [ -z "$CHROME_REFRESH_TOKEN" ]; then
+            echo "Chrome Web Store OAuth secrets not configured yet. Skipping automated upload (zip built cleanly)."
+            exit 0
+          fi
+
+          ACCESS_TOKEN=$(curl -sS -X POST https://oauth2.googleapis.com/token \
+            -d "client_id=${CHROME_CLIENT_ID}" \
+            -d "client_secret=${CHROME_CLIENT_SECRET}" \
+            -d "refresh_token=${CHROME_REFRESH_TOKEN}" \
+            -d "grant_type=refresh_token" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if(!d.access_token) process.exit(1); console.log(d.access_token);")
+
+          echo "Uploading chrome-ext-release.zip to Chrome Web Store item ${CHROME_EXTENSION_ID}..."
+          UPLOAD_RES=$(curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "x-goog-api-version: 2" \
+            -X PUT -T chrome-ext-release.zip \
+            "https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}")
+          echo "$UPLOAD_RES"
+          echo "$UPLOAD_RES" | node -e "const r = JSON.parse(require('fs').readFileSync(0,'utf8')); if (r.uploadState !== 'SUCCESS') { console.error(r); process.exit(1); }"
+
+          echo "Submitting item ${CHROME_EXTENSION_ID} for Chrome Web Store review..."
+          PUB_RES=$(curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "x-goog-api-version: 2" \
+            -H "Content-Length: 0" -X POST \
+            "https://www.googleapis.com/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}/publish")
+          echo "$PUB_RES"
