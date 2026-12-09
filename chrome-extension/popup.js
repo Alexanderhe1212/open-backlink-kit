@@ -371,7 +371,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v3.1 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v3.2 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -388,6 +388,7 @@ function initPopupUi() {
   const contextBarEl = document.getElementById('context-bar');
   const businessGoalInput = document.getElementById('business-goal-input');
   const langToggleBtn = document.getElementById('lang-toggle-btn');
+  const siteLimitSelect = document.getElementById('site-limit-select');
   const scanSiteBtn = document.getElementById('scan-site-btn');
   const sitePanelEl = document.getElementById('site-panel');
   const checksListEl = document.getElementById('checks-list');
@@ -405,6 +406,10 @@ function initPopupUi() {
     if (savedLang === 'zh' || savedLang === 'en') uiLang = savedLang;
     const savedGoal = localStorage.getItem('obk_goal');
     if (savedGoal && businessGoalInput) businessGoalInput.value = savedGoal;
+    const savedLimit = localStorage.getItem('obk_site_limit');
+    if (savedLimit && siteLimitSelect && ['10', '25', '50', '100'].includes(savedLimit)) {
+      siteLimitSelect.value = savedLimit;
+    }
   } catch {
     // Ignore storage restriction
   }
@@ -764,12 +769,13 @@ function initPopupUi() {
 
   async function runWholeSiteScan() {
     if (!sitePanelEl || !scanSiteBtn) return;
+    const requestedLimit = Math.min(100, Math.max(5, Number(siteLimitSelect?.value) || 10));
     scanSiteBtn.textContent = UI_STRINGS[uiLang].scanningSite;
     scanSiteBtn.disabled = true;
     sitePanelEl.classList.remove('hidden');
     sitePanelEl.textContent = uiLang === 'zh'
-      ? '正在并发扫描整站 sitemap.xml 与核心页面（最多 10 页，约 2-5 秒）...'
-      : 'Scanning sitemap.xml & key pages concurrently (up to 10 pages, ~2-5s)...';
+      ? `正在读取 sitemap.xml 并并发扫描整站（上限 ${requestedLimit} 页）...`
+      : `Reading sitemap.xml & scanning up to ${requestedLimit} pages concurrently...`;
 
     try {
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -816,29 +822,36 @@ function initPopupUi() {
       if (base.home.ok && base.home.text) {
         urls.push(...extractSameOriginLinks(base.home.text, base.origin));
       }
-      const sampleUrls = selectBalancedUrls(urls, base.origin, 10);
-
-      const batch = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        args: [sampleUrls],
-        func: async (targetUrls) => {
-          const fetchOne = async (u) => {
-            const ctrl = new AbortController();
-            const t = setTimeout(() => ctrl.abort(), 5000);
-            try {
-              const r = await fetch(u, { credentials: 'omit', signal: ctrl.signal });
-              const text = (await r.text()).slice(0, 1024 * 1024);
-              return { ok: true, status: r.status, url: r.url || u, contentType: r.headers.get('content-type') || '', xRobotsTag: r.headers.get('x-robots-tag') || '', text };
-            } catch {
-              return { ok: false, status: 0, url: u, contentType: '', xRobotsTag: '', text: '' };
-            } finally {
-              clearTimeout(t);
-            }
-          };
-          return Promise.all(targetUrls.map(fetchOne));
-        },
-      });
-      const fetchedPages = (batch && batch[0] && batch[0].result) || [];
+      const sampleUrls = selectBalancedUrls(urls, base.origin, requestedLimit);
+      const fetchedPages = [];
+      const batchSize = 5;
+      for (let i = 0; i < sampleUrls.length; i += batchSize) {
+        const chunk = sampleUrls.slice(i, i + batchSize);
+        sitePanelEl.textContent = uiLang === 'zh'
+          ? `正在并发扫描整站页面：${Math.min(i + chunk.length, sampleUrls.length)} / ${sampleUrls.length} 页...`
+          : `Scanning whole site: ${Math.min(i + chunk.length, sampleUrls.length)} / ${sampleUrls.length} pages...`;
+        const batch = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [chunk],
+          func: async (targetUrls) => {
+            const fetchOne = async (u) => {
+              const ctrl = new AbortController();
+              const t = setTimeout(() => ctrl.abort(), 5000);
+              try {
+                const r = await fetch(u, { credentials: 'omit', signal: ctrl.signal });
+                const text = (await r.text()).slice(0, 1024 * 1024);
+                return { ok: true, status: r.status, url: r.url || u, contentType: r.headers.get('content-type') || '', xRobotsTag: r.headers.get('x-robots-tag') || '', text };
+              } catch {
+                return { ok: false, status: 0, url: u, contentType: '', xRobotsTag: '', text: '' };
+              } finally {
+                clearTimeout(t);
+              }
+            };
+            return Promise.all(targetUrls.map(fetchOne));
+          },
+        });
+        fetchedPages.push(...((batch && batch[0] && batch[0].result) || []));
+      }
       const reports = fetchedPages.map((p) =>
         evaluateSeoGeoCore({
           html: p.text,
@@ -957,6 +970,16 @@ function initPopupUi() {
       scanSiteBtn.disabled = false;
       scanSiteBtn.textContent = UI_STRINGS[uiLang].scanSite;
     }
+  }
+
+  if (siteLimitSelect) {
+    siteLimitSelect.addEventListener('change', () => {
+      try {
+        localStorage.setItem('obk_site_limit', siteLimitSelect.value);
+      } catch {
+        // Ignore storage restriction
+      }
+    });
   }
 
   if (scanSiteBtn) {

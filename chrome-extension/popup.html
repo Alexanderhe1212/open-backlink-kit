@@ -13,9 +13,15 @@
           <div class="brand-title-group">
             <img src="icon48.png" alt="Auditor Icon" class="brand-icon" width="24" height="24" />
             <h1 class="brand-title">SEO &amp; GEO Auditor</h1>
-            <span class="version-pill">v3.1</span>
+            <span class="version-pill">v3.2</span>
           </div>
           <div class="header-actions">
+            <select id="site-limit-select" class="limit-select" aria-label="Max pages to scan" title="Max pages to scan">
+              <option value="10" selected>10p</option>
+              <option value="25">25p</option>
+              <option value="50">50p</option>
+              <option value="100">100p</option>
+            </select>
             <button id="scan-site-btn" type="button" class="ghost-btn site-scan-btn" title="Scan whole website (5 dimensions)">🌐 Scan Site</button>
             <button id="lang-toggle-btn" type="button" class="ghost-btn" title="Switch UI &amp; AI Plan language">中文</button>
             <button id="rerun-btn" type="button" class="ghost-btn" title="Re-run page audit">Re-scan</button>

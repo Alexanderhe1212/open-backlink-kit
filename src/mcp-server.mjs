@@ -50,7 +50,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '3.1.0',
+  version: '3.2.0',
 };
 
 export const MCP_TOOLS = [
@@ -137,7 +137,7 @@ export const MCP_TOOLS = [
         },
         max_pages: {
           type: 'number',
-          description: 'Maximum key pages to crawl (1-50). Defaults to 20.',
+          description: 'Maximum key pages to crawl (1-100). Defaults to 20.',
         },
         business_goal: {
           type: 'string',
@@ -432,7 +432,7 @@ async function executeMcpTool(name, args, context = {}) {
     if (!target || typeof target !== 'string') {
       throw new Error('Missing required string parameter "target" (domain or URL).');
     }
-    const maxPages = Math.min(50, Math.max(1, Number(safeArgs.max_pages) || 20));
+    const maxPages = Math.min(100, Math.max(1, Number(safeArgs.max_pages) || 20));
     const lang = safeArgs.lang === 'zh' ? 'zh' : 'en';
     const businessGoal = typeof safeArgs.business_goal === 'string' ? safeArgs.business_goal : '';
     const summary = await auditFullSite(target, { maxPages });

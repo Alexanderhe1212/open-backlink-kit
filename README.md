@@ -1,4 +1,4 @@
-# Open Backlink Kit v3.1
+# Open Backlink Kit v3.2
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)

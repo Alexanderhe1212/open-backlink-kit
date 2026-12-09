@@ -81,7 +81,7 @@ async function runPool(items, concurrency, worker) {
 
 export async function auditFullSite(targetUrl, opts = {}) {
   const origin = normalizeOrigin(targetUrl);
-  const maxPages = Math.min(50, Math.max(1, Number(opts.maxPages) || 20));
+  const maxPages = Math.min(100, Math.max(1, Number(opts.maxPages) || 20));
   const concurrency = Math.min(8, Math.max(1, Number(opts.concurrency) || 5));
   const timeoutMs = Number(opts.timeoutMs) || 8000;
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
