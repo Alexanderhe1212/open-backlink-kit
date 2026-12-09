@@ -43,6 +43,12 @@ import {
   writeScorecardSvg,
 } from '../src/seo-geo-audit.mjs';
 import { loadCachedOfficialUpdates, syncOfficialStandards } from '../src/standards-sync.mjs';
+import {
+  auditFullSite,
+  formatSiteAuditText,
+  writeSiteAuditHtmlReport,
+  writeSiteGrowthPlan,
+} from '../src/site-audit.mjs';
 import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
 import {
   checkPageLock,
@@ -697,15 +703,57 @@ async function cmdSyncStandards(flags) {
   }
 }
 
+async function cmdAuditSite(flags, positional) {
+  const target = positional[0] || flags.url || flags.target;
+  if (!target || typeof target !== 'string') {
+    throw new Error('Usage: backlinks audit-site <domain-or-url> [--max-pages 20] [--report <out.html>] [--growth-plan <out.md>] [--lang en|zh] [--goal "..."] [--json]');
+  }
+  const maxPages = Number(flags['max-pages'] || flags.maxPages || 20);
+  const lang = flags.lang === 'zh' ? 'zh' : 'en';
+  const businessGoal = typeof flags.goal === 'string' ? flags.goal : '';
+  const summary = await auditFullSite(target, { maxPages });
+  const cachedFeed = loadCachedOfficialUpdates(STATE_DIR);
+  const officialUpdates = cachedFeed?.updates || [];
+
+  let reportPath = null;
+  if (flags.report && typeof flags.report === 'string') {
+    reportPath = writeSiteAuditHtmlReport(summary, flags.report, { lang, businessGoal, officialUpdates });
+  }
+  let growthPlanPath = null;
+  const rawPlan = flags['growth-plan'] || flags.growthPlan;
+  if (rawPlan && typeof rawPlan === 'string') {
+    growthPlanPath = writeSiteGrowthPlan(summary, rawPlan, { lang, businessGoal, officialUpdates });
+  }
+
+  if (flags.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ...summary,
+          ...(reportPath ? { htmlReportPath: reportPath } : {}),
+          ...(growthPlanPath ? { growthPlanPath } : {}),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  console.log(formatSiteAuditText(summary, { lang }));
+  if (reportPath) console.log(`[OK] Exported Whole-Site Executive HTML Report -> ${reportPath}`);
+  if (growthPlanPath) console.log(`[OK] Exported Whole-Site 30-Day AI Growth Plan -> ${growthPlanPath}`);
+}
+
 export async function runBacklinksCli(argv = process.argv.slice(2)) {
   const [cmd, ...rest] = argv;
   const { flags, positional } = parseFlags(rest);
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
-    console.log('Usage: backlinks <audit-url|sync-standards|lock|decide-lock|locks|init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
+    console.log('Usage: backlinks <audit-url|audit-site|sync-standards|lock|decide-lock|locks|init|sync|brands|find|verify|track|status|sync-prs|audit-live|import-csv|card|handoff|export-md> [options]');
     console.log('Tip:   Free no-login SPF/DKIM/DMARC & email deliverability tools -> https://buyernova.com/tools');
     return;
   }
   if (cmd === 'audit-url') await cmdAuditUrl(flags, positional);
+  else if (cmd === 'audit-site') await cmdAuditSite(flags, positional);
   else if (cmd === 'sync-standards') await cmdSyncStandards(flags);
   else if (cmd === 'lock') cmdLock(flags, positional);
   else if (cmd === 'decide-lock') cmdDecideLock(flags, positional);

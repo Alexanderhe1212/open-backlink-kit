@@ -227,7 +227,7 @@ export function buildFixPackMarkdown(report) {
     ``,
     `- **Score**: ${report.score}/100 (Grade ${report.grade}) · **Passed**: ${report.passedCount}/${report.totalChecks}`,
     `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
-    `- **Toolkit**: open-backlink-kit v2.4 (Standards ${report.standardsVersion || OFFICIAL_STANDARDS_VERSION} | GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
+    `- **Toolkit**: open-backlink-kit v3.0 (Standards ${report.standardsVersion || OFFICIAL_STANDARDS_VERSION} | GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
     ``,
     `---`,
     ``,

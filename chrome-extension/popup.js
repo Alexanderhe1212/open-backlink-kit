@@ -17,6 +17,14 @@ import {
   buildCheckFixSnippet,
   buildFixPackMarkdown,
 } from './seo-geo-fixes.js';
+import {
+  aggregateSiteAudit,
+  buildPlainLanguageSitePlan,
+  extractSameOriginLinks,
+  parseSitemapXml,
+  renderSiteAuditHtmlReport,
+  selectBalancedUrls,
+} from './site-audit-core.js';
 
 export {
   AI_AND_SEARCH_BOTS as AI_BOTS,
@@ -362,7 +370,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v2.4 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v3.0 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -378,6 +386,8 @@ function initPopupUi() {
   const contextBarEl = document.getElementById('context-bar');
   const businessGoalInput = document.getElementById('business-goal-input');
   const langToggleBtn = document.getElementById('lang-toggle-btn');
+  const scanSiteBtn = document.getElementById('scan-site-btn');
+  const sitePanelEl = document.getElementById('site-panel');
   const checksListEl = document.getElementById('checks-list');
   const downloadBtn = document.getElementById('download-png-btn');
   const copyAiPromptBtn = document.getElementById('copy-ai-prompt-btn');
@@ -400,6 +410,8 @@ function initPopupUi() {
   const UI_STRINGS = {
     en: {
       toggleLang: '中文',
+      scanSite: '🌐 Scan Site',
+      scanningSite: 'Scanning...',
       rerun: 'Re-scan',
       copyPrompt: '✨ Copy AI Fix Prompt',
       growthPlan: '🚀 30d AI Growth Plan',
@@ -413,6 +425,8 @@ function initPopupUi() {
     },
     zh: {
       toggleLang: 'EN',
+      scanSite: '🌐 扫描全站',
+      scanningSite: '扫描中...',
       rerun: '重新体检',
       copyPrompt: '✨ 复制 AI 修复提示词',
       growthPlan: '🚀 30天AI增长方案',
@@ -429,6 +443,7 @@ function initPopupUi() {
   function applyUiLanguage() {
     const t = UI_STRINGS[uiLang];
     if (langToggleBtn) langToggleBtn.textContent = t.toggleLang;
+    if (scanSiteBtn) scanSiteBtn.textContent = t.scanSite;
     if (rerunBtn) rerunBtn.textContent = t.rerun;
     if (copyAiPromptBtn) copyAiPromptBtn.textContent = t.copyPrompt;
     if (downloadGrowthBtn) downloadGrowthBtn.textContent = t.growthPlan;
@@ -700,8 +715,187 @@ function initPopupUi() {
   });
 
   rerunBtn.addEventListener('click', () => {
+    if (sitePanelEl) sitePanelEl.classList.add('hidden');
     runActiveTabAudit();
   });
+
+  async function runWholeSiteScan() {
+    if (!sitePanelEl || !scanSiteBtn) return;
+    scanSiteBtn.textContent = UI_STRINGS[uiLang].scanningSite;
+    scanSiteBtn.disabled = true;
+    sitePanelEl.classList.remove('hidden');
+    sitePanelEl.textContent = uiLang === 'zh'
+      ? '正在并发扫描整站 sitemap.xml 与核心页面（最多 10 页，约 2-5 秒）...'
+      : 'Scanning sitemap.xml & key pages concurrently (up to 10 pages, ~2-5s)...';
+
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs && tabs[0];
+      if (!tab || !tab.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
+        sitePanelEl.textContent = uiLang === 'zh' ? '请先打开一个 http/https 网站。' : 'Open an http/https website first.';
+        return;
+      }
+      const injected = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: async () => {
+          const origin = location.origin;
+          const fetchSafe = async (u, ms = 5000) => {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), ms);
+            try {
+              const r = await fetch(u, { credentials: 'omit', signal: ctrl.signal });
+              const text = (await r.text()).slice(0, 1024 * 1024);
+              return { ok: true, status: r.status, url: r.url || u, contentType: r.headers.get('content-type') || '', xRobotsTag: r.headers.get('x-robots-tag') || '', text };
+            } catch {
+              return { ok: false, status: 0, url: u, contentType: '', xRobotsTag: '', text: '' };
+            } finally {
+              clearTimeout(t);
+            }
+          };
+          const [rob, sm, home] = await Promise.all([
+            fetchSafe(`${origin}/robots.txt`, 3000),
+            fetchSafe(`${origin}/sitemap.xml`, 4000),
+            fetchSafe(`${origin}/`, 5000),
+          ]);
+          return { origin, rob, sm, home };
+        },
+      });
+      const base = injected && injected[0] && injected[0].result;
+      if (!base) throw new Error('Unable to read site origin');
+
+      const robotsTxt = base.rob.ok && base.rob.status >= 200 && base.rob.status < 300 ? base.rob.text : '';
+      const robotsTxtStatus = base.rob.ok ? base.rob.status : 0;
+      const hasSitemap = Boolean(base.sm.ok && base.sm.status >= 200 && base.sm.status < 300 && /<(urlset|sitemapindex)\b/i.test(base.sm.text));
+      let urls = hasSitemap ? parseSitemapXml(base.sm.text, base.origin).urls : [];
+      const sitemapUrlCount = urls.length;
+      if (base.home.ok && base.home.text) {
+        urls.push(...extractSameOriginLinks(base.home.text, base.origin));
+      }
+      const sampleUrls = selectBalancedUrls(urls, base.origin, 10);
+
+      const batch = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [sampleUrls],
+        func: async (targetUrls) => {
+          const fetchOne = async (u) => {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 5000);
+            try {
+              const r = await fetch(u, { credentials: 'omit', signal: ctrl.signal });
+              const text = (await r.text()).slice(0, 1024 * 1024);
+              return { ok: true, status: r.status, url: r.url || u, contentType: r.headers.get('content-type') || '', xRobotsTag: r.headers.get('x-robots-tag') || '', text };
+            } catch {
+              return { ok: false, status: 0, url: u, contentType: '', xRobotsTag: '', text: '' };
+            } finally {
+              clearTimeout(t);
+            }
+          };
+          return Promise.all(targetUrls.map(fetchOne));
+        },
+      });
+      const fetchedPages = (batch && batch[0] && batch[0].result) || [];
+      const reports = fetchedPages.map((p) =>
+        evaluateSeoGeoCore({
+          html: p.text,
+          url: p.url,
+          status: p.status,
+          reachable: p.ok,
+          isLocalFile: false,
+          contentType: p.contentType,
+          robotsTxt,
+          robotsTxtStatus,
+          xRobotsTag: p.xRobotsTag,
+        }),
+      );
+      const summary = aggregateSiteAudit(base.origin, reports, { hasSitemap, sitemapUrlCount });
+
+      sitePanelEl.textContent = '';
+      const head = document.createElement('div');
+      head.className = 'site-panel-head';
+      head.textContent = uiLang === 'zh'
+        ? `🌐 整站 5 维体检 (${summary.pagesCrawled} 页)：${summary.overallScore}/100 (${summary.grade})`
+        : `🌐 Whole-Site 5D Audit (${summary.pagesCrawled} pages): ${summary.overallScore}/100 (${summary.grade})`;
+      sitePanelEl.appendChild(head);
+
+      for (const d of summary.dimensions) {
+        const row = document.createElement('div');
+        row.className = 'site-dim-row';
+        const top = document.createElement('div');
+        top.className = 'site-dim-top';
+        const lbl = document.createElement('span');
+        lbl.textContent = uiLang === 'zh' ? d.labelZh : d.labelEn;
+        const sc = document.createElement('span');
+        sc.textContent = `${d.score}/100`;
+        top.appendChild(lbl);
+        top.appendChild(sc);
+        const bg = document.createElement('div');
+        bg.className = 'site-bar-bg';
+        const fill = document.createElement('div');
+        fill.className = 'site-bar-fill';
+        fill.style.width = `${d.score}%`;
+        fill.style.background = d.score >= 85 ? '#10b981' : (d.score >= 65 ? '#f59e0b' : '#ef4444');
+        bg.appendChild(fill);
+        row.appendChild(top);
+        row.appendChild(bg);
+        sitePanelEl.appendChild(row);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'site-panel-actions';
+      const copySitePlanBtn = document.createElement('button');
+      copySitePlanBtn.type = 'button';
+      copySitePlanBtn.className = 'primary-btn growth-btn';
+      const sitePlanLabel = uiLang === 'zh' ? '✨ 整站 AI 增长方案' : '✨ Whole-Site AI Plan';
+      copySitePlanBtn.textContent = sitePlanLabel;
+      copySitePlanBtn.addEventListener('click', () => {
+        const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+        const md = buildPlainLanguageSitePlan(summary, { lang: uiLang, businessGoal: goal });
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `whole-site-growth-plan-${summary.host.replace(/[^a-z0-9.-]/gi, '-')}.md`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        copyTextWithFeedback(md, copySitePlanBtn, sitePlanLabel);
+      });
+
+      const dlHtmlBtn = document.createElement('button');
+      dlHtmlBtn.type = 'button';
+      dlHtmlBtn.className = 'secondary-btn';
+      dlHtmlBtn.textContent = uiLang === 'zh' ? '📊 整站大屏 (.html)' : '📊 HTML Dashboard';
+      dlHtmlBtn.addEventListener('click', () => {
+        const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+        const htmlDoc = renderSiteAuditHtmlReport(summary, { lang: uiLang, businessGoal: goal });
+        const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `whole-site-audit-${summary.host.replace(/[^a-z0-9.-]/gi, '-')}.html`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+
+      actions.appendChild(copySitePlanBtn);
+      actions.appendChild(dlHtmlBtn);
+      sitePanelEl.appendChild(actions);
+    } catch (err) {
+      sitePanelEl.textContent = `Site scan error: ${err.message}`;
+    } finally {
+      scanSiteBtn.disabled = false;
+      scanSiteBtn.textContent = UI_STRINGS[uiLang].scanSite;
+    }
+  }
+
+  if (scanSiteBtn) {
+    scanSiteBtn.addEventListener('click', () => {
+      runWholeSiteScan();
+    });
+  }
 
   runActiveTabAudit();
 }

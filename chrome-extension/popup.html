@@ -13,9 +13,10 @@
           <div class="brand-title-group">
             <img src="icon48.png" alt="Auditor Icon" class="brand-icon" width="24" height="24" />
             <h1 class="brand-title">SEO &amp; GEO Auditor</h1>
-            <span class="version-pill">v2.4</span>
+            <span class="version-pill">v3.0</span>
           </div>
           <div class="header-actions">
+            <button id="scan-site-btn" type="button" class="ghost-btn site-scan-btn" title="Scan whole website (5 dimensions)">🌐 Scan Site</button>
             <button id="lang-toggle-btn" type="button" class="ghost-btn" title="Switch UI &amp; AI Plan language">中文</button>
             <button id="rerun-btn" type="button" class="ghost-btn" title="Re-run page audit">Re-scan</button>
           </div>
@@ -60,6 +61,8 @@
           Card (PNG)
         </button>
       </div>
+
+      <section id="site-panel" class="site-panel hidden" aria-live="polite"></section>
 
       <main id="checks-list" class="checks-list" aria-label="SEO and GEO 12-point checklist">
         <div class="state-msg">Running zero-JS server HTML + live DOM comparison...</div>

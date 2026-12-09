@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SEO & GEO Auditor",
-  "version": "2.4.0",
-  "description": "Audit static HTML for SEO and AI search readiness, view copy-paste code fixes, and export a 30-day growth checklist locally.",
+  "version": "3.0.0",
+  "description": "Audit single pages or scan your whole site for Google/Bing SEO & AI readiness, view copy-paste fixes, and export 30-day AI growth plans.",
   "permissions": [
     "activeTab",
     "scripting"

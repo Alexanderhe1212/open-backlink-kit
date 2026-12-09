@@ -23,7 +23,7 @@ jobs:
       - name: Package Chrome Extension zip
         run: |
           cd chrome-extension
-          zip -q -r ../chrome-ext-release.zip manifest.json popup.html popup.css popup.js seo-geo-core.js seo-geo-fixes.js official-standards.js icon16.png icon48.png icon128.png
+          zip -q -r ../chrome-ext-release.zip manifest.json popup.html popup.css popup.js seo-geo-core.js seo-geo-fixes.js official-standards.js site-audit-core.js icon16.png icon48.png icon128.png
 
       - name: Upload and publish to Chrome Web Store (when OAuth secrets are configured)
         env:

@@ -90,6 +90,63 @@ body {
   color: #64748b;
 }
 
+.site-scan-btn {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.site-panel {
+  background: var(--surface);
+  border: 1.5px solid #1e3a5f;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.site-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.site-dim-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.site-dim-top {
+  display: flex;
+  justify-content: space-between;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.site-bar-bg {
+  height: 5px;
+  background: #1e293b;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.site-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.site-panel-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .brand-icon {
   border-radius: 6px;
 }

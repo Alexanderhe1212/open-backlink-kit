@@ -19,6 +19,13 @@ import {
 } from './seo-geo-audit.mjs';
 import { loadCachedOfficialUpdates, syncOfficialStandards } from './standards-sync.mjs';
 import {
+  auditFullSite,
+  buildPlainLanguageSitePlan,
+  formatSiteAuditText,
+  writeSiteAuditHtmlReport,
+  writeSiteGrowthPlan,
+} from './site-audit.mjs';
+import {
   checkPageLock,
   formatLocksSummaryText,
   listPageLocks,
@@ -43,7 +50,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '2.4.0',
+  version: '3.0.0',
 };
 
 export const MCP_TOOLS = [
@@ -112,6 +119,42 @@ export const MCP_TOOLS = [
         growth_plan_output_path: {
           type: 'string',
           description: 'Optional workspace path ending in .md to save the 30-Day Growth Plan Markdown.',
+        },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'audit_full_site',
+    description:
+      'Crawl up to 50 key pages of a website via sitemap.xml and homepage links concurrently, score across 5 plain-language executive dimensions (Google/Bing Indexing, Products/Conversion, Content/GEO, Site Architecture, Off-Site Authority), and optionally export a visual HTML dashboard and 30-day AI growth plan.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          description: 'Domain or URL to crawl (e.g. https://example.com).',
+        },
+        max_pages: {
+          type: 'number',
+          description: 'Maximum key pages to crawl (1-50). Defaults to 20.',
+        },
+        business_goal: {
+          type: 'string',
+          description: 'Optional 1-sentence business description to personalize the 30-day growth plan.',
+        },
+        lang: {
+          type: 'string',
+          enum: ['en', 'zh'],
+          description: 'Language for diagnosis and 30-day growth plan (en or zh). Defaults to en.',
+        },
+        html_report_path: {
+          type: 'string',
+          description: 'Optional workspace path ending in .html to write the visual executive dashboard.',
+        },
+        growth_plan_output_path: {
+          type: 'string',
+          description: 'Optional workspace path ending in .md to write the whole-site 30-day AI growth plan.',
         },
       },
       required: ['target'],
@@ -378,6 +421,53 @@ async function executeMcpTool(name, args, context = {}) {
         blockerFailedCount: report.blockerFailedCount,
         standardsVersion: report.standardsVersion,
         growthPlanMarkdown: markdown,
+        ...(growthPlanPath ? { growthPlanPath } : {}),
+      },
+      isError: false,
+    };
+  }
+
+  if (name === 'audit_full_site') {
+    const target = safeArgs.target || safeArgs.url;
+    if (!target || typeof target !== 'string') {
+      throw new Error('Missing required string parameter "target" (domain or URL).');
+    }
+    const maxPages = Math.min(50, Math.max(1, Number(safeArgs.max_pages) || 20));
+    const lang = safeArgs.lang === 'zh' ? 'zh' : 'en';
+    const businessGoal = typeof safeArgs.business_goal === 'string' ? safeArgs.business_goal : '';
+    const summary = await auditFullSite(target, { maxPages });
+    const cachedFeed = loadCachedOfficialUpdates(stateDir);
+    const officialUpdates = cachedFeed?.updates || [];
+    const planMd = buildPlainLanguageSitePlan(summary, { lang, businessGoal, officialUpdates });
+
+    let htmlReportPath = null;
+    if (typeof safeArgs.html_report_path === 'string' && safeArgs.html_report_path.trim()) {
+      htmlReportPath = writeSiteAuditHtmlReport(summary, safeArgs.html_report_path, {
+        allowedRootDir: workspaceDir,
+        lang,
+        businessGoal,
+        officialUpdates,
+      });
+    }
+    let growthPlanPath = null;
+    if (typeof safeArgs.growth_plan_output_path === 'string' && safeArgs.growth_plan_output_path.trim()) {
+      growthPlanPath = writeSiteGrowthPlan(summary, safeArgs.growth_plan_output_path, {
+        allowedRootDir: workspaceDir,
+        lang,
+        businessGoal,
+        officialUpdates,
+      });
+    }
+
+    const lines = [formatSiteAuditText(summary, { lang })];
+    if (htmlReportPath) lines.push(`[OK] HTML dashboard saved to: ${htmlReportPath}`);
+    if (growthPlanPath) lines.push(`[OK] 30-Day whole-site growth plan saved to: ${growthPlanPath}`);
+    return {
+      content: [{ type: 'text', text: lines.join('\n') }],
+      structuredContent: {
+        ...summary,
+        growthPlanMarkdown: planMd,
+        ...(htmlReportPath ? { htmlReportPath } : {}),
         ...(growthPlanPath ? { growthPlanPath } : {}),
       },
       isError: false,
