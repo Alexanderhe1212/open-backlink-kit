@@ -9,10 +9,12 @@ import { filterDestinations, mergeDestinationPools } from './lib.mjs';
 import {
   auditTarget,
   buildAiFixPrompt,
+  buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
   formatAuditReportText,
   writeFixPackMarkdown,
+  writeGrowthPlanMarkdown,
   writeScorecardSvg,
 } from './seo-geo-audit.mjs';
 import {
@@ -40,7 +42,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '2.1.0',
+  version: '2.2.0',
 };
 
 export const MCP_TOOLS = [
@@ -77,6 +79,33 @@ export const MCP_TOOLS = [
         fix_pack_output_path: {
           type: 'string',
           description: 'Optional workspace path ending in .md to save the complete Fix Pack Markdown.',
+        },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'generate_seo_geo_growth_plan',
+    description:
+      'Audit a URL or workspace HTML file and generate a tailored 30-Day SEO & GEO Traffic Growth Plan + ready-to-hand-to-AI execution prompt (Phase 1 technical fixes + 90-day lock, Phase 2 GEO citation & bottom-of-funnel content, Phase 3 DR 60+ white-hat backlinks & indexing).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          description: 'HTTP(S) URL or workspace-relative HTML file path to audit and build a 30-day growth plan for.',
+        },
+        business_goal: {
+          type: 'string',
+          description: 'Optional 1-sentence description of what the website sells and its conversion goal.',
+        },
+        target_audience: {
+          type: 'string',
+          description: 'Optional target country/language and ideal buyer job title.',
+        },
+        growth_plan_output_path: {
+          type: 'string',
+          description: 'Optional workspace path ending in .md to save the 30-Day Growth Plan Markdown.',
         },
       },
       required: ['target'],
@@ -295,6 +324,39 @@ async function executeMcpTool(name, args, context = {}) {
         aiFixPrompt,
         snippets,
         ...(fixPackPath ? { fixPackPath } : {}),
+      },
+      isError: false,
+    };
+  }
+
+  if (name === 'generate_seo_geo_growth_plan') {
+    const target = safeArgs.target || safeArgs.url;
+    if (!target || typeof target !== 'string') {
+      throw new Error('Missing required string parameter "target" (URL or workspace HTML file path).');
+    }
+    const report = await auditTarget(target, { allowedRootDir: workspaceDir });
+    const businessGoal = typeof safeArgs.business_goal === 'string' ? safeArgs.business_goal : '';
+    const targetAudience = typeof safeArgs.target_audience === 'string' ? safeArgs.target_audience : '';
+    const markdown = buildAiGrowthPlanMarkdown(report, { businessGoal, targetAudience });
+    let growthPlanPath = null;
+    const rawOut = safeArgs.growth_plan_output_path || safeArgs.output_path;
+    if (rawOut && typeof rawOut === 'string') {
+      growthPlanPath = writeGrowthPlanMarkdown(report, rawOut, {
+        allowedRootDir: workspaceDir,
+        businessGoal,
+        targetAudience,
+      });
+    }
+    const textOut = growthPlanPath ? `${markdown}\n[OK] 30-Day Growth Plan saved to: ${growthPlanPath}\n` : markdown;
+    return {
+      content: [{ type: 'text', text: textOut }],
+      structuredContent: {
+        target: report.displayTarget || report.target,
+        score: report.score,
+        grade: report.grade,
+        failedCount: report.failedCount,
+        growthPlanMarkdown: markdown,
+        ...(growthPlanPath ? { growthPlanPath } : {}),
       },
       isError: false,
     };

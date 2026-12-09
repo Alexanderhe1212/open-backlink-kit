@@ -13,6 +13,7 @@ import {
 } from './seo-geo-core.js';
 import {
   buildAiFixPrompt,
+  buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
 } from './seo-geo-fixes.js';
@@ -20,6 +21,7 @@ import {
 export {
   AI_AND_SEARCH_BOTS as AI_BOTS,
   buildAiFixPrompt,
+  buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
   countWords,
@@ -371,6 +373,7 @@ function initPopupUi() {
   const checksListEl = document.getElementById('checks-list');
   const downloadBtn = document.getElementById('download-png-btn');
   const copyAiPromptBtn = document.getElementById('copy-ai-prompt-btn');
+  const downloadGrowthBtn = document.getElementById('download-growth-btn');
   const downloadFixPackBtn = document.getElementById('download-fixpack-btn');
   const rerunBtn = document.getElementById('rerun-btn');
 
@@ -567,6 +570,23 @@ function initPopupUi() {
     if (!latestReport) return;
     const promptText = buildAiFixPrompt(latestReport);
     copyTextWithFeedback(promptText, copyAiPromptBtn, '✨ Copy AI Fix Prompt');
+  });
+
+  downloadGrowthBtn.addEventListener('click', () => {
+    if (!latestReport) return;
+    const md = buildAiGrowthPlanMarkdown(latestReport);
+    const host = normalizeHost(latestReport.target) || 'page';
+    const safeHost = host.replace(/[^a-z0-9.-]/gi, '-');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `seo-geo-30d-growth-plan-${safeHost}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    copyTextWithFeedback(md, downloadGrowthBtn, '🚀 30d AI Growth Plan');
   });
 
   downloadFixPackBtn.addEventListener('click', () => {

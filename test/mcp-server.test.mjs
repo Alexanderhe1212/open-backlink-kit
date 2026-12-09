@@ -30,7 +30,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     });
     assert.equal(initRes.result.protocolVersion, '2024-11-05');
     assert.equal(initRes.result.serverInfo.name, 'open-backlink-kit');
-    assert.equal(initRes.result.serverInfo.version, '2.1.0');
+    assert.equal(initRes.result.serverInfo.version, '2.2.0');
 
     // Notifications without id must return null
     const notifRes = await handleMcpMessage({
@@ -48,6 +48,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     assert.deepEqual(toolNames, [
       'audit_seo_geo_url',
       'generate_seo_geo_fix_pack',
+      'generate_seo_geo_growth_plan',
       'find_whitehat_backlinks',
       'check_90d_page_lock',
     ]);
@@ -88,6 +89,29 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     assert.ok(fixRes.result.structuredContent.snippets.length === fixRes.result.structuredContent.failedCount);
     assert.match(fixRes.result.structuredContent.aiFixPrompt, /Failing Checks to Fix/);
     assert.equal(fs.existsSync(fixPackPath), true);
+
+    // 1c. generate_seo_geo_growth_plan (inside workspaceDir)
+    const growthPlanPath = path.join(tmpDir, 'growth-plan.md');
+    const growthRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 32,
+        method: 'tools/call',
+        params: {
+          name: 'generate_seo_geo_growth_plan',
+          arguments: {
+            target: htmlPath,
+            business_goal: 'Export B2B CRM software',
+            growth_plan_output_path: growthPlanPath,
+          },
+        },
+      },
+      { stateDir: tmpDir, workspaceDir: tmpDir },
+    );
+    assert.equal(growthRes.result.isError, false);
+    assert.match(growthRes.result.structuredContent.growthPlanMarkdown, /30-Day SEO & GEO Traffic Growth Plan/);
+    assert.match(growthRes.result.structuredContent.growthPlanMarkdown, /Export B2B CRM software/);
+    assert.equal(fs.existsSync(growthPlanPath), true);
 
     // Rejects file reads outside workspaceDir
     const outsideRes = await handleMcpMessage(
@@ -224,7 +248,7 @@ test('bin/open-seo-mcp stdio process enforces initialize before tools/list and c
     assert.equal(responses[0].id, 10);
     assert.equal(responses[0].result.protocolVersion, '2025-03-26');
     assert.equal(responses[1].id, 11);
-    assert.equal(responses[1].result.tools.length, 4);
+    assert.equal(responses[1].result.tools.length, 5);
   } finally {
     child.kill();
     fs.rmSync(tmpState, { recursive: true, force: true });

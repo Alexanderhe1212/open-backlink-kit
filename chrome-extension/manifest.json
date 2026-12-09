@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SEO & GEO One-Click Auditor",
-  "version": "2.1.0",
-  "description": "Instant 12-point SEO and AI Search (GEO) page audit comparing live DOM vs raw server HTML, with 1-click Red/Green PNG scorecard export.",
+  "version": "2.2.0",
+  "description": "1-click 12-point zero-JS SEO & GEO audit with inline Fix Code, 1-click AI Fix Prompt, 30-Day AI Growth Plan, and PNG Scorecard.",
   "permissions": [
     "activeTab",
     "scripting"

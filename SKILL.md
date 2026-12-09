@@ -3,7 +3,7 @@ name: open-backlink-kit
 description: Closed-loop zero-JS SEO & GEO 12-point page auditor, shareable Red/Green SVG scorecard, 90-day Transition Rank edit lock, DR 60+ white-hat backlink discovery, live link verification, official-API syndication, and local MCP server.
 ---
 
-# Open Backlink Kit v2.1 - AI Agent Skill
+# Open Backlink Kit v2.2 - AI Agent Skill
 
 Use `open-backlink-kit` (`bin/backlinks.mjs`, `bin/audit-url.mjs`, `bin/syndicate.mjs`, and `bin/open-seo-mcp`) to run a disciplined, evidence-based SEO, GEO (AI Search), and white-hat off-site authority loop for any website.
 
@@ -19,8 +19,8 @@ Use `open-backlink-kit` (`bin/backlinks.mjs`, `bin/audit-url.mjs`, `bin/syndicat
 # 1. Check whether the target URL is under an active 90-day Transition Rank lock
 node bin/backlinks.mjs decide-lock https://example.com/guide
 
-# 2. Run the 12-point zero-JS SEO & GEO audit + export SVG scorecard + ready-to-paste Fix Pack (.md)
-node bin/backlinks.mjs audit-url https://example.com/guide --card scorecard.svg --fix-pack fix-pack.md
+# 2. Run the 12-point zero-JS SEO & GEO audit + export scorecard + Fix Pack + 30-Day AI Growth Plan
+node bin/backlinks.mjs audit-url https://example.com/guide --card scorecard.svg --fix-pack fix-pack.md --growth-plan growth-plan.md
 
 # 3. After shipping on-page fixes, lock the URL for 90 days so observation is not reset
 node bin/backlinks.mjs lock https://example.com/guide --days 90 --reason "Shipped 12/12 SEO+GEO overhaul"
@@ -44,6 +44,7 @@ node bin/backlinks.mjs handoff --brand <slug>
 When connected via `bin/open-seo-mcp`, call:
 - `audit_seo_geo_url`: 12-point SEO/GEO audit + optional SVG scorecard export.
 - `generate_seo_geo_fix_pack`: Generate ready-to-paste HTML/JSON-LD/robots.txt fix snippets + 1-click AI auto-fix prompt (and optional `.md` Fix Pack) for every failing check.
+- `generate_seo_geo_growth_plan`: Generate a tailored 30-Day SEO & GEO Traffic Growth Plan + ready-to-hand-to-AI master prompt (and optional `.md` export).
 - `find_whitehat_backlinks`: Query DR 60+ free white-hat backlink targets by category, type, or keyword.
 - `check_90d_page_lock`: Check, register, unlock, or list 90-day Transition Rank cooldown locks.
 

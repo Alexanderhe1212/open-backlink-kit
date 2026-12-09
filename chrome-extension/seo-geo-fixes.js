@@ -1,7 +1,8 @@
 /**
- * Shared SEO & GEO Actionable Fix Generator (v2.1.0)
+ * Shared SEO & GEO Actionable Fix + 30-Day AI Growth Plan Generator (v2.2.0)
  * Generates ready-to-paste HTML / JSON-LD / robots.txt snippets,
- * a 1-click AI Auto-Fix Prompt, and a downloadable Fix Pack (.md).
+ * a 1-click AI Auto-Fix Prompt, a downloadable Fix Pack (.md),
+ * and a 30-Day SEO/GEO Traffic Growth Blueprint ready to hand to any AI Agent.
  * Zero dependencies; runs identically in Chrome Extension MV3 and Node.js.
  */
 
@@ -184,7 +185,7 @@ export function buildFixPackMarkdown(report) {
     ``,
     `- **Score**: ${report.score}/100 (Grade ${report.grade}) · **Passed**: ${report.passedCount}/${report.totalChecks}`,
     `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
-    `- **Toolkit**: open-backlink-kit v2.1 (Free tools at https://buyernova.com/tools)`,
+    `- **Toolkit**: open-backlink-kit v2.2 (GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
     ``,
     `---`,
     ``,
@@ -214,5 +215,95 @@ export function buildFixPackMarkdown(report) {
       lines.push('');
     }
   }
+  return lines.join('\n');
+}
+
+export function buildAiGrowthPlanMarkdown(report, opts = {}) {
+  const pageUrl = cleanTargetUrl(report.displayTarget || report.target || 'https://example.com');
+  const origin = safeOrigin(pageUrl);
+  const host = origin.replace(/^https?:\/\//i, '');
+  const failed = (report.checks || []).filter((c) => !c.passed);
+  const goalText = (opts.businessGoal || '').trim() || '[Fill in 1 sentence: what you sell and who your ideal buyer is]';
+  const audienceText = (opts.targetAudience || '').trim() || '[Fill in: target country/language and buyer job title]';
+
+  const failingBullets = failed.length
+    ? failed.map((f) => `- Fix #${String(f.number).padStart(2, '0')} **${f.label}** (Observed: \`${f.value}\`): ${f.fix}`)
+    : ['- All 12 technical & GEO checks on this URL already pass (100/100). Focus immediately on Phase 2 content expansion and Phase 3 white-hat backlinks.'];
+
+  const hasCsrRisk = Boolean(report.csrRisk) || failed.some((f) => f.id === 'static_word_count');
+  const hasSchemaGap = failed.some((f) => f.id === 'schema_json_ld');
+  const hasTableGap = failed.some((f) => f.id === 'semantic_table');
+  const hasRobotsGap = failed.some((f) => f.id === 'ai_crawler_robots');
+
+  const priorityNote = hasCsrRisk
+    ? 'CRITICAL PRIORITY: Server-side HTML lacks readable text (<300 static words or CSR hydration gap). Enable SSR/SSG pre-rendering before publishing new pages so Googlebot, Bingbot, GPTBot, PerplexityBot, and ClaudeBot can read your copy.'
+    : hasRobotsGap
+      ? 'CRITICAL PRIORITY: Search or AI crawlers are currently blocked by robots directives. Unblock robots.txt / meta robots first so new content can be indexed and cited.'
+      : hasSchemaGap || hasTableGap
+        ? 'HIGH PRIORITY: Add Schema.org JSON-LD and semantic HTML <table> specs to unlock Google rich snippets and Bing/Copilot/AI Overview citations.'
+        : 'STRONG TECHNICAL BASE: Your audited page has clean static SEO/GEO signals. Shift 80% of effort to bottom-of-funnel pages, original data hubs, and DR 60+ white-hat backlinks.';
+
+  const lines = [
+    `# 30-Day SEO & GEO Traffic Growth Plan: ${host}`,
+    ``,
+    `- **Audited URL**: ${pageUrl}`,
+    `- **Current Readiness Score**: ${report.score}/100 (Grade ${report.grade} | ${report.passedCount}/${report.totalChecks} checks passed)`,
+    `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
+    `- **Diagnosis**: ${priorityNote}`,
+    ``,
+    `---`,
+    ``,
+    `## Hand This Prompt Directly to Your AI Agent (ChatGPT / Claude / Cursor / Antigravity)`,
+    ``,
+    '```markdown',
+    `Act as my dedicated SEO, GEO (AI Search Optimization), and Organic Traffic Growth Engineer.`,
+    `Execute the 30-day growth roadmap below for my website (${origin}) step by step.`,
+    ``,
+    `My business & offer: ${goalText}`,
+    `My target buyers: ${audienceText}`,
+    `Audited landing page: ${pageUrl} (Score: ${report.score}/100, Grade ${report.grade})`,
+    ``,
+    `### Step 1 (Days 1-3): Fix Blocking Technical & Zero-JS Issues`,
+    ...failingBullets,
+    `- After shipping fixes on ${pageUrl}, lock this URL for 90 days (do not churn <title>, <h1>, or slug during Google's recrawl window).`,
+    ``,
+    `### Step 2 (Days 4-14): Build Bottom-of-Funnel & AI-Citation Content`,
+    `- Draft 2 to 4 high-intent pages per week (avoid thin mass-publishing):`,
+    `  1. One original industry benchmark or specification guide with a server-rendered HTML <table> (<thead>/<th>) and primary-source citations.`,
+    `  2. One honest "[Category] Comparison / Alternative" buyer guide (never fabricate stats or rank yourself #1 without objective criteria).`,
+    `  3. One pain-point use-case landing page tailored to my target buyer's workflow.`,
+    `- Start every new page with a 40-100 word Answer-First paragraph immediately below <h1>.`,
+    `- Add at least 3 contextual internal links from existing pages into every new page so zero orphan pages exist.`,
+    ``,
+    `### Step 3 (Days 15-30): White-Hat Backlinks & Multi-Engine Indexing`,
+    `- Target 15-25 high-authority (DR 60+) free white-hat referring domains (curated GitHub Awesome lists, niche directories, official-API articles on DEV.to/LinkedIn, and short <90-word asset-first outreach to trade blogs).`,
+    `- Keep exact-match commercial anchor text under 40% and avoid link farms or paid spam networks.`,
+    `- Verify XML sitemap submission in Google Search Console and submit updated URLs via Bing Webmaster Tools / IndexNow.`,
+    `- Run a 28-day checkpoint reviewing Search Console impressions/clicks and AI assistant referrals (ChatGPT, Perplexity, Copilot, Gemini).`,
+    ``,
+    `### Guardrails`,
+    `- Never invent metrics, reviews, certifications, or prices.`,
+    `- Verify every new or edited page passes 12/12 zero-JS SEO & GEO checks before publishing.`,
+    `- Start now by asking me for any missing product facts, then produce Day 1 concrete edits.`,
+    '```',
+    ``,
+    `---`,
+    ``,
+    `## 30-Day Execution Checklist`,
+    ``,
+    `| Window | Focus | Concrete Deliverable | Verification |`,
+    `| :--- | :--- | :--- | :--- |`,
+    `| **Days 1-3** | Technical & Zero-JS Fixes | Resolve all ${failed.length} failing check(s) on \`${pageUrl}\` + verify \`robots.txt\` & \`sitemap.xml\` | Re-run \`audit-url\` -> 100/100 PASS |`,
+    `| **Days 4-10** | GEO Citation Hub | Publish 1 original data/benchmark page with HTML \`<table>\`, JSON-LD, & 40-100w Answer-First intro | \`>=3\` internal inbound links + HTTP 200 |`,
+    `| **Days 11-18** | Commercial Conversion | Publish 1 honest buyer comparison page + 1 workflow landing page + clear CTA above the fold | Zero CSR gap + mobile readable |`,
+    `| **Days 19-30** | White-Hat Authority Loop | Submit to 10+ DR 60+ free directories/GitHub lists + syndicate 2 canonical guides + send 5 \`<90w\` pitches | \`audit-live\` verified + \`<40%\` exact anchor |`,
+    ``,
+    `---`,
+    ``,
+    `## Free Open-Source Automation & Verification Tools`,
+    `- **CLI + MCP + Chrome Extension (MIT Open Source)**: https://github.com/Alexanderhe1212/open-backlink-kit`,
+    `- **Free No-Login SPF/DKIM/DMARC & Domain Health Checker**: https://buyernova.com/tools`,
+    ``,
+  ];
   return lines.join('\n');
 }

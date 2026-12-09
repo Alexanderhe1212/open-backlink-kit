@@ -188,8 +188,18 @@ body {
 }
 
 .toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.growth-btn {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #04130e;
+}
+
+.growth-btn:hover {
+  filter: brightness(1.08);
 }
 
 .primary-btn,

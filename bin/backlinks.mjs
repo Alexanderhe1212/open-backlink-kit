@@ -39,6 +39,7 @@ import {
   auditTarget,
   formatAuditReportText,
   writeFixPackMarkdown,
+  writeGrowthPlanMarkdown,
   writeScorecardSvg,
 } from '../src/seo-geo-audit.mjs';
 import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
@@ -492,7 +493,7 @@ function cmdExportMd(flags) {
 async function cmdAuditUrl(flags, positional) {
   const target = positional[0] || flags.url || flags.target;
   if (!target || typeof target !== 'string') {
-    throw new Error('Usage: backlinks audit-url <url-or-html-file> [--card <out.svg>] [--fix-pack <out.md>] [--json]');
+    throw new Error('Usage: backlinks audit-url <url-or-html-file> [--card <out.svg>] [--fix-pack <out.md>] [--growth-plan <out.md>] [--json]');
   }
   const report = await auditTarget(target);
   let cardPath = null;
@@ -504,6 +505,14 @@ async function cmdAuditUrl(flags, positional) {
   if (rawFixPack && typeof rawFixPack === 'string') {
     fixPackPath = writeFixPackMarkdown(report, rawFixPack);
   }
+  let growthPlanPath = null;
+  const rawGrowthPlan = flags['growth-plan'] || flags.growthPlan;
+  if (rawGrowthPlan && typeof rawGrowthPlan === 'string') {
+    growthPlanPath = writeGrowthPlanMarkdown(report, rawGrowthPlan, {
+      businessGoal: typeof flags.goal === 'string' ? flags.goal : '',
+      targetAudience: typeof flags.audience === 'string' ? flags.audience : '',
+    });
+  }
   if (flags.json) {
     console.log(
       JSON.stringify(
@@ -511,6 +520,7 @@ async function cmdAuditUrl(flags, positional) {
           ...report,
           ...(cardPath ? { scorecardSvgPath: cardPath } : {}),
           ...(fixPackPath ? { fixPackPath } : {}),
+          ...(growthPlanPath ? { growthPlanPath } : {}),
         },
         null,
         2,
@@ -524,6 +534,9 @@ async function cmdAuditUrl(flags, positional) {
   }
   if (fixPackPath) {
     console.log(`[OK] Exported Actionable SEO & GEO Fix Pack -> ${fixPackPath}`);
+  }
+  if (growthPlanPath) {
+    console.log(`[OK] Exported 30-Day AI SEO & GEO Growth Plan -> ${growthPlanPath}`);
   }
 }
 
