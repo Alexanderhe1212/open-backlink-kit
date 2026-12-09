@@ -26,6 +26,8 @@ jobs:
           zip -q -r ../chrome-ext-release.zip manifest.json popup.html popup.css popup.js seo-geo-core.js seo-geo-fixes.js official-standards.js site-audit-core.js icon16.png icon48.png icon128.png
 
       - name: Upload and publish to Chrome Web Store (when OAuth secrets are configured)
+        continue-on-error: true
+        id: chrome_pub
         env:
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID || 'cjihiidjikglbemcjnkmfgnmgihmkcfo' }}
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}

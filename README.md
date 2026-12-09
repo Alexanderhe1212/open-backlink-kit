@@ -5,6 +5,7 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success.svg)](package.json)
 [![MCP Ready](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-8A2BE2.svg)](src/mcp-server.mjs)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install_Free-10B981?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo)
+[![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge_Add--ons-Install_Free-0078D7?logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/oieodonoblikabakfalmghlnjcinohnn)
 
 **Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit across 4 shareable surfaces: `npx` CLI, Zero-Config Local `MCP Server`, AI Agent `SKILL.md`, and Manifest V3 Chrome Extension (EN / 中文).**
 
@@ -31,7 +32,7 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
    - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `generate_seo_geo_fix_pack`, `generate_seo_geo_growth_plan`, `audit_full_site`, `sync_official_seo_standards`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
 3. **AI Agent `SKILL.md` (`SKILL.md`)**:
    - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
-4. **Chrome Extension ([Install Free on Chrome Web Store](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo) | `chrome-extension/`)**:
+4. **Browser Extension ([Chrome Web Store](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo) | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/oieodonoblikabakfalmghlnjcinohnn) | `chrome-extension/`)**:
    - **SEO & GEO Auditor v3.2** (Manifest V3, **EN / 中文** toggle): Compares **Live Rendered DOM vs Raw Server-Side HTML** across 13 official Google & Microsoft standards, scans whole websites in 1 click (configurable `10 / 25 / 50 / 100` pages), detects & generates `/llms.txt`, tracks **Before → After** score gains locally, opens an inline **Fix Code Drawer** on every failing check, copies a 1-click **AI Fix Prompt**, exports a **30-Day AI Growth Plan (.md)**, and saves a `1080x1350` **PNG Scorecard** or interactive dark **HTML Dashboard**.
 
 ---
