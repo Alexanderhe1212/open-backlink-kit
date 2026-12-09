@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   auditFullSite,
+  buildLlmsTxt,
   buildPlainLanguageSitePlan,
   formatSiteAuditText,
   renderSiteAuditHtmlReport,
+  writeLlmsTxt,
   writeSiteAuditHtmlReport,
   writeSiteGrowthPlan,
 } from '../src/site-audit.mjs';
@@ -63,9 +65,16 @@ test('auditFullSite crawls mocked site concurrently, produces 5-dimension scores
   const summary = await auditFullSite('https://demo.example.com', { maxPages: 10, fetchImpl: fakeFetch });
   assert.equal(summary.pagesCrawled, 4);
   assert.equal(summary.sitemapFound, true);
+  assert.equal(summary.llmsTxtFound, false);
   assert.equal(summary.dimensions.length, 5);
   assert.ok(summary.overallScore >= 0 && summary.overallScore <= 100);
   assert.ok(summary.topIssues.length >= 1);
+
+  const llms = buildLlmsTxt(summary, { businessGoal: 'B2B Export Platform' });
+  assert.match(llms, /# demo\.example\.com/);
+  assert.match(llms, /B2B Export Platform/);
+  assert.match(llms, /https:\/\/demo\.example\.com\/products\/crm/);
+  assert.match(llms, /sitemap\.xml/);
 
   const textSummary = formatSiteAuditText(summary, { lang: 'en' });
   assert.match(textSummary, /Whole-Site 5-Dimension SEO & GEO Audit/);
@@ -83,8 +92,10 @@ test('auditFullSite crawls mocked site concurrently, produces 5-dimension scores
   try {
     const htmlPath = writeSiteAuditHtmlReport(summary, path.join(tmpDir, 'report.html'), { allowedRootDir: tmpDir });
     const planPath = writeSiteGrowthPlan(summary, path.join(tmpDir, 'plan.md'), { allowedRootDir: tmpDir, lang: 'zh' });
+    const llmsPath = writeLlmsTxt(summary, path.join(tmpDir, 'llms.txt'), { allowedRootDir: tmpDir });
     assert.equal(fs.existsSync(htmlPath), true);
     assert.equal(fs.existsSync(planPath), true);
+    assert.equal(fs.existsSync(llmsPath), true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

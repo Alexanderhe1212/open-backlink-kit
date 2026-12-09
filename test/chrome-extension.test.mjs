@@ -20,7 +20,7 @@ test('Chrome extension manifest.json is valid Manifest V3 with least-privilege p
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.0.0');
+  assert.equal(manifest.version, '3.1.0');
   assert.equal(manifest.name, 'SEO & GEO Auditor');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
   assert.equal(manifest.action.default_popup, 'popup.html');
@@ -48,8 +48,10 @@ test('Chrome extension popup.html complies with MV3 CSP and links to buyernova.c
   assert.match(popupHtml, /Fix Pack \(\.md\)/);
   assert.match(popupHtml, /lang-toggle-btn/);
   assert.match(popupHtml, /scan-site-btn/);
+  assert.match(popupHtml, /delta-badge/);
   assert.match(popupHtml, /business-goal-input/);
   assert.equal(fs.existsSync(path.join(EXT_DIR, 'STORE_LISTING.md')), true);
+  assert.equal(fs.existsSync(path.join(ROOT_DIR, 'NOTICE')), true);
   assert.match(popupHtml, /Card \(PNG\)/);
   assert.match(popupHtml, /https:\/\/buyernova\.com\/tools\?utm_source=chrome_ext/);
   // MV3 forbids inline event handlers (onclick=, onload=, etc.)
@@ -170,7 +172,7 @@ test('All CLI binaries execute properly through npm-style symlinks and repo has 
 
 test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero em-dashes', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '3.0.0');
+  assert.equal(pkg.version, '3.1.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 

@@ -139,6 +139,7 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
 
   const count = pages.length || 1;
   const hasSitemap = Boolean(meta.hasSitemap);
+  const hasLlmsTxt = Boolean(meta.hasLlmsTxt);
 
   // 1. Indexing Health (Google & Bing Hard Blockers + Sitemap)
   const blockerIds = ['http_status', 'ai_crawler_robots', 'static_word_count', 'canonical_tag', 'mobile_viewport', 'schema_json_ld'];
@@ -289,6 +290,7 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
     pagesCrawled: pages.length,
     sitemapFound: hasSitemap,
     sitemapUrlCount: Number(meta.sitemapUrlCount || 0),
+    llmsTxtFound: hasLlmsTxt,
     overallScore,
     grade,
     totalBlockersFailed,
@@ -312,6 +314,48 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
       failedLabels: (p.checks || []).filter((c) => !c.passed).map((c) => c.label),
     })),
   };
+}
+
+export function buildLlmsTxt(summary, opts = {}) {
+  const host = summary.host || 'example.com';
+  const origin = summary.origin || `https://${host}`;
+  const goal = (opts.businessGoal || '').trim() || `Official website and resources for ${host}.`;
+  const byType = (t) => (summary.pages || []).filter((p) => p.pageType === t).slice(0, 8);
+  const home = byType('home');
+  const products = byType('product');
+  const conversion = byType('conversion');
+  const content = byType('content');
+  const other = byType('other').slice(0, 5);
+
+  const lines = [
+    `# ${host}`,
+    ``,
+    `> ${goal}`,
+    ``,
+    `## Key Pages`,
+    ...(home.length ? home.map((p) => `- [Homepage](${p.url})`) : [`- [Homepage](${origin}/)`]),
+    ...conversion.map((p) => `- [${p.url.replace(origin, '') || '/contact'}](${p.url})`),
+  ];
+  if (products.length) {
+    lines.push('', '## Products & Solutions');
+    for (const p of products) lines.push(`- [${p.url.replace(origin, '')}](${p.url})`);
+  }
+  if (content.length) {
+    lines.push('', '## Guides, Documentation & Tools');
+    for (const p of content) lines.push(`- [${p.url.replace(origin, '')}](${p.url})`);
+  }
+  if (other.length) {
+    lines.push('', '## Additional Resources');
+    for (const p of other) lines.push(`- [${p.url.replace(origin, '')}](${p.url})`);
+  }
+  lines.push(
+    '',
+    '## Discovery',
+    `- [XML Sitemap](${origin}/sitemap.xml)`,
+    `- [Robots Policy](${origin}/robots.txt)`,
+    '',
+  );
+  return lines.join('\n');
 }
 
 export function buildPlainLanguageSitePlan(summary, opts = {}) {
@@ -344,7 +388,7 @@ export function buildPlainLanguageSitePlan(summary, opts = {}) {
     return [
       `# 🌐 整站 SEO & GEO 多维体检与 30 天流量增长方案：${summary.host}`,
       ``,
-      `- **扫描范围**：${summary.origin}（实测并发扫描 ${summary.pagesCrawled} 个核心页面 | Sitemap：${summary.sitemapFound ? `已发现 (${summary.sitemapUrlCount} URLs)` : '未发现，请立即补充 /sitemap.xml'}）`,
+      `- **扫描范围**：${summary.origin}（实测并发扫描 ${summary.pagesCrawled} 个核心页面 | Sitemap：${summary.sitemapFound ? `已发现 (${summary.sitemapUrlCount} URLs)` : '未发现，请立即补充 /sitemap.xml'} | llms.txt：${summary.llmsTxtFound ? '已发现' : '未发现，建议放置 /llms.txt'}）`,
       `- **整站综合得分**：**${summary.overallScore}/100 (等级 ${summary.grade})** | 全站检出收录红线失败项：${summary.totalBlockersFailed} 处`,
       `- **官方标准基线**：Google Search Essentials + Microsoft Bing/Copilot Guidelines (${summary.standardsVersion})`,
       ``,
@@ -415,7 +459,7 @@ export function buildPlainLanguageSitePlan(summary, opts = {}) {
   return [
     `# Whole-Site SEO & GEO 5-Dimension Audit + 30-Day Growth Plan: ${summary.host}`,
     ``,
-    `- **Site Audited**: ${summary.origin} (${summary.pagesCrawled} key pages crawled | Sitemap: ${summary.sitemapFound ? `Found (${summary.sitemapUrlCount} URLs)` : 'Missing - add /sitemap.xml'})`,
+    `- **Site Audited**: ${summary.origin} (${summary.pagesCrawled} key pages crawled | Sitemap: ${summary.sitemapFound ? `Found (${summary.sitemapUrlCount} URLs)` : 'Missing - add /sitemap.xml'} | llms.txt: ${summary.llmsTxtFound ? 'Found' : 'Missing - add /llms.txt'})`,
     `- **Overall Site Score**: **${summary.overallScore}/100 (Grade ${summary.grade})** | Indexing Blockers Found: ${summary.totalBlockersFailed}`,
     `- **Official Baseline**: Google Search Essentials + Microsoft Bing/Copilot Guidelines (${summary.standardsVersion})`,
     ``,

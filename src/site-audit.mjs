@@ -10,6 +10,7 @@ import path from 'node:path';
 import { evaluateSeoGeoCore } from '../chrome-extension/seo-geo-core.js';
 import {
   aggregateSiteAudit,
+  buildLlmsTxt,
   buildPlainLanguageSitePlan,
   extractSameOriginLinks,
   normalizeOrigin,
@@ -20,6 +21,7 @@ import {
 
 export {
   aggregateSiteAudit,
+  buildLlmsTxt,
   buildPlainLanguageSitePlan,
   renderSiteAuditHtmlReport,
 };
@@ -84,12 +86,14 @@ export async function auditFullSite(targetUrl, opts = {}) {
   const timeoutMs = Number(opts.timeoutMs) || 8000;
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
 
-  // 1. Fetch robots.txt, sitemap.xml, and homepage in parallel
-  const [robotsRes, sitemapRes, homeRes] = await Promise.all([
+  // 1. Fetch robots.txt, sitemap.xml, llms.txt, and homepage in parallel
+  const [robotsRes, sitemapRes, llmsRes, homeRes] = await Promise.all([
     fetchCapped(`${origin}/robots.txt`, { timeoutMs: 4000, maxBytes: 512 * 1024, fetchImpl }),
     fetchCapped(`${origin}/sitemap.xml`, { timeoutMs: 5000, maxBytes: 2 * 1024 * 1024, fetchImpl }),
+    fetchCapped(`${origin}/llms.txt`, { timeoutMs: 3500, maxBytes: 512 * 1024, fetchImpl }),
     fetchCapped(`${origin}/`, { timeoutMs, fetchImpl }),
   ]);
+  const hasLlmsTxt = Boolean(llmsRes.ok && llmsRes.status >= 200 && llmsRes.status < 300 && llmsRes.text.trim().length > 20 && !/<html\b/i.test(llmsRes.text));
 
   const robotsTxt = robotsRes.ok && robotsRes.status >= 200 && robotsRes.status < 300 ? robotsRes.text : '';
   const robotsTxtStatus = robotsRes.ok ? robotsRes.status : 0;
@@ -143,6 +147,7 @@ export async function auditFullSite(targetUrl, opts = {}) {
   return aggregateSiteAudit(origin, pageReports, {
     hasSitemap,
     sitemapUrlCount,
+    hasLlmsTxt,
   });
 }
 
@@ -193,5 +198,19 @@ export function writeSiteGrowthPlan(summary, outputPath, opts = {}) {
   }
   const md = buildPlainLanguageSitePlan(summary, opts);
   fs.writeFileSync(resolved, md, 'utf8');
+  return resolved;
+}
+
+export function writeLlmsTxt(summary, outputPath, opts = {}) {
+  const resolved = path.resolve(String(outputPath || '').trim());
+  if (!resolved.toLowerCase().endsWith('.txt')) {
+    throw new Error('llms.txt output path must end with .txt');
+  }
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (opts.allowedRootDir) {
+    assertWithinWorkspaceIfRequired(resolved, opts.allowedRootDir, 'llms.txt output');
+  }
+  const txt = buildLlmsTxt(summary, opts);
+  fs.writeFileSync(resolved, txt, 'utf8');
   return resolved;
 }

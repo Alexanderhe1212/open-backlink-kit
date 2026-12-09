@@ -46,6 +46,7 @@ import { loadCachedOfficialUpdates, syncOfficialStandards } from '../src/standar
 import {
   auditFullSite,
   formatSiteAuditText,
+  writeLlmsTxt,
   writeSiteAuditHtmlReport,
   writeSiteGrowthPlan,
 } from '../src/site-audit.mjs';
@@ -724,6 +725,11 @@ async function cmdAuditSite(flags, positional) {
   if (rawPlan && typeof rawPlan === 'string') {
     growthPlanPath = writeSiteGrowthPlan(summary, rawPlan, { lang, businessGoal, officialUpdates });
   }
+  let llmsTxtPath = null;
+  const rawLlms = flags['llms-txt'] || flags.llmsTxt;
+  if (rawLlms && typeof rawLlms === 'string') {
+    llmsTxtPath = writeLlmsTxt(summary, rawLlms, { businessGoal });
+  }
 
   if (flags.json) {
     console.log(
@@ -732,6 +738,7 @@ async function cmdAuditSite(flags, positional) {
           ...summary,
           ...(reportPath ? { htmlReportPath: reportPath } : {}),
           ...(growthPlanPath ? { growthPlanPath } : {}),
+          ...(llmsTxtPath ? { llmsTxtPath } : {}),
         },
         null,
         2,
@@ -742,6 +749,7 @@ async function cmdAuditSite(flags, positional) {
   console.log(formatSiteAuditText(summary, { lang }));
   if (reportPath) console.log(`[OK] Exported Whole-Site Executive HTML Report -> ${reportPath}`);
   if (growthPlanPath) console.log(`[OK] Exported Whole-Site 30-Day AI Growth Plan -> ${growthPlanPath}`);
+  if (llmsTxtPath) console.log(`[OK] Generated ready-to-upload llms.txt -> ${llmsTxtPath}`);
 }
 
 export async function runBacklinksCli(argv = process.argv.slice(2)) {

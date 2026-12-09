@@ -19,6 +19,7 @@ import {
 } from './seo-geo-fixes.js';
 import {
   aggregateSiteAudit,
+  buildLlmsTxt,
   buildPlainLanguageSitePlan,
   extractSameOriginLinks,
   parseSitemapXml,
@@ -370,7 +371,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v3.0 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v3.1 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -379,6 +380,7 @@ function initPopupUi() {
   const targetUrlEl = document.getElementById('target-url');
   const summaryLineEl = document.getElementById('summary-line');
   const hydrationBadgeEl = document.getElementById('hydration-badge');
+  const deltaBadgeEl = document.getElementById('delta-badge');
   const scoreBoxEl = document.getElementById('score-box');
   const scoreValueEl = document.getElementById('score-value');
   const scoreSubEl = document.getElementById('score-sub');
@@ -496,6 +498,47 @@ function initPopupUi() {
     } else {
       hydrationBadgeEl.classList.add('hydration-ok');
       hydrationBadgeEl.textContent = `Static HTML Verified: ${report.staticWords} raw words / ${report.domWords} DOM words`;
+    }
+
+    if (deltaBadgeEl && report.target && /^https?:\/\//i.test(report.target)) {
+      try {
+        const histKey = 'obk_score_history_v1';
+        const hist = JSON.parse(localStorage.getItem(histKey) || '{}');
+        const cleanKey = report.displayTarget || report.target;
+        const prev = hist[cleanKey];
+        if (prev && Number.isFinite(prev.firstScore)) {
+          const diff = report.score - prev.firstScore;
+          if (diff > 0) {
+            deltaBadgeEl.className = 'hydration-badge hydration-ok';
+            deltaBadgeEl.textContent = uiLang === 'zh'
+              ? `🎉 整改生效：+${diff} 分 (${prev.firstScore} → ${report.score})`
+              : `🎉 Improved +${diff} pts (${prev.firstScore} -> ${report.score})`;
+          } else if (diff < 0) {
+            deltaBadgeEl.className = 'hydration-badge hydration-warn';
+            deltaBadgeEl.textContent = uiLang === 'zh'
+              ? `⚠️ 较首次下降 ${diff} 分 (${prev.firstScore} → ${report.score})`
+              : `Score ${diff} pts vs baseline (${prev.firstScore} -> ${report.score})`;
+          } else {
+            deltaBadgeEl.className = 'hydration-badge hydration-ok';
+            deltaBadgeEl.textContent = uiLang === 'zh'
+              ? `📌 已存基线 ${prev.firstScore} 分 · 修复后点重新体检看提升`
+              : `Baseline ${prev.firstScore}/100 saved · fix & re-scan to track delta`;
+          }
+          prev.lastScore = report.score;
+          prev.lastAt = new Date().toISOString();
+        } else {
+          hist[cleanKey] = { firstScore: report.score, lastScore: report.score, firstAt: new Date().toISOString() };
+          const keys = Object.keys(hist);
+          if (keys.length > 100) delete hist[keys[0]];
+          deltaBadgeEl.className = 'hydration-badge hydration-ok';
+          deltaBadgeEl.textContent = uiLang === 'zh'
+            ? `📌 已记录首次基线 ${report.score} 分 · 整改后点重新体检对比提升`
+            : `Baseline ${report.score}/100 saved · fix & re-scan to see progress`;
+        }
+        localStorage.setItem(histKey, JSON.stringify(hist));
+      } catch {
+        deltaBadgeEl.classList.add('hidden');
+      }
     }
 
     if (contextBarEl) contextBarEl.classList.remove('hidden');
@@ -752,12 +795,13 @@ function initPopupUi() {
               clearTimeout(t);
             }
           };
-          const [rob, sm, home] = await Promise.all([
+          const [rob, sm, llms, home] = await Promise.all([
             fetchSafe(`${origin}/robots.txt`, 3000),
             fetchSafe(`${origin}/sitemap.xml`, 4000),
+            fetchSafe(`${origin}/llms.txt`, 3000),
             fetchSafe(`${origin}/`, 5000),
           ]);
-          return { origin, rob, sm, home };
+          return { origin, rob, sm, llms, home };
         },
       });
       const base = injected && injected[0] && injected[0].result;
@@ -766,6 +810,7 @@ function initPopupUi() {
       const robotsTxt = base.rob.ok && base.rob.status >= 200 && base.rob.status < 300 ? base.rob.text : '';
       const robotsTxtStatus = base.rob.ok ? base.rob.status : 0;
       const hasSitemap = Boolean(base.sm.ok && base.sm.status >= 200 && base.sm.status < 300 && /<(urlset|sitemapindex)\b/i.test(base.sm.text));
+      const hasLlmsTxt = Boolean(base.llms && base.llms.ok && base.llms.status >= 200 && base.llms.status < 300 && base.llms.text.trim().length > 20 && !/<html\b/i.test(base.llms.text));
       let urls = hasSitemap ? parseSitemapXml(base.sm.text, base.origin).urls : [];
       const sitemapUrlCount = urls.length;
       if (base.home.ok && base.home.text) {
@@ -807,7 +852,7 @@ function initPopupUi() {
           xRobotsTag: p.xRobotsTag,
         }),
       );
-      const summary = aggregateSiteAudit(base.origin, reports, { hasSitemap, sitemapUrlCount });
+      const summary = aggregateSiteAudit(base.origin, reports, { hasSitemap, sitemapUrlCount, hasLlmsTxt });
 
       sitePanelEl.textContent = '';
       const head = document.createElement('div');
@@ -883,6 +928,29 @@ function initPopupUi() {
       actions.appendChild(copySitePlanBtn);
       actions.appendChild(dlHtmlBtn);
       sitePanelEl.appendChild(actions);
+
+      const llmsBtn = document.createElement('button');
+      llmsBtn.type = 'button';
+      llmsBtn.className = 'secondary-btn';
+      const llmsLabel = hasLlmsTxt
+        ? (uiLang === 'zh' ? '✅ 已检测到 /llms.txt · 点击导出新版' : '✅ /llms.txt Found · Export Updated')
+        : (uiLang === 'zh' ? '📄 缺 /llms.txt · 一键生成下载' : '📄 Missing /llms.txt · Generate 1-Click');
+      llmsBtn.textContent = llmsLabel;
+      llmsBtn.addEventListener('click', () => {
+        const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+        const txt = buildLlmsTxt(summary, { businessGoal: goal });
+        const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'llms.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        copyTextWithFeedback(txt, llmsBtn, llmsLabel);
+      });
+      sitePanelEl.appendChild(llmsBtn);
     } catch (err) {
       sitePanelEl.textContent = `Site scan error: ${err.message}`;
     } finally {

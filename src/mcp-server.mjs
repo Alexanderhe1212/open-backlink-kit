@@ -50,7 +50,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '3.0.0',
+  version: '3.1.0',
 };
 
 export const MCP_TOOLS = [

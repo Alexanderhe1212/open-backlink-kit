@@ -30,7 +30,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     });
     assert.equal(initRes.result.protocolVersion, '2024-11-05');
     assert.equal(initRes.result.serverInfo.name, 'open-backlink-kit');
-    assert.equal(initRes.result.serverInfo.version, '3.0.0');
+    assert.equal(initRes.result.serverInfo.version, '3.1.0');
 
     // Notifications without id must return null
     const notifRes = await handleMcpMessage({
