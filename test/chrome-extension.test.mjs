@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditPageSnapshot } from '../chrome-extension/popup.js';
+import {
+  buildAiFixPrompt,
+  buildCheckFixSnippet,
+  buildFixPackMarkdown,
+} from '../chrome-extension/seo-geo-fixes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -14,7 +19,7 @@ test('Chrome extension manifest.json is valid Manifest V3 with least-privilege p
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.0.0');
+  assert.equal(manifest.version, '2.1.0');
   assert.equal(manifest.name, 'SEO & GEO One-Click Auditor');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
   assert.equal(manifest.action.default_popup, 'popup.html');
@@ -37,10 +42,44 @@ test('Chrome extension popup.html complies with MV3 CSP and links to buyernova.c
 
   assert.ok(popupCss.length > 200);
   assert.match(popupHtml, /<script type="module" src="popup\.js"><\/script>/);
-  assert.match(popupHtml, /Download Scorecard Image \(PNG\)/);
+  assert.match(popupHtml, /Copy AI Fix Prompt/);
+  assert.match(popupHtml, /Fix Pack \(\.md\)/);
+  assert.match(popupHtml, /Card \(PNG\)/);
   assert.match(popupHtml, /https:\/\/buyernova\.com\/tools\?utm_source=chrome_ext/);
   // MV3 forbids inline event handlers (onclick=, onload=, etc.)
   assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i);
+});
+
+test('seo-geo-fixes generates actionable code snippets for all 12 checks, AI Fix Prompt, and Fix Pack (.md)', () => {
+  const report = auditPageSnapshot({
+    url: 'https://demo.example.com/pricing',
+    rawHtml: '<!doctype html><html><head><title>Short</title></head><body><p>Tiny</p></body></html>',
+    status: 200,
+    reachable: true,
+    robotsTxt: 'User-agent: GPTBot\nDisallow: /\n',
+    domStats: { domH1Count: 0, domWords: 1 },
+  });
+
+  // Verify every single one of the 12 check IDs maps to a dedicated fix snippet (never falls back to language: 'text')
+  assert.equal(report.checks.length, 12);
+  for (const check of report.checks) {
+    const snip = buildCheckFixSnippet(check, report);
+    assert.notEqual(snip.language, 'text', `Expected dedicated fix generator for check ID "${check.id}"`);
+    assert.ok(snip.howToApply.length > 20);
+    assert.ok(snip.code.length > 10);
+  }
+
+  const prompt = buildAiFixPrompt(report);
+  assert.match(prompt, /https:\/\/demo\.example\.com\/pricing/);
+  assert.match(prompt, /Failing Checks to Fix/);
+  assert.match(prompt, /Strict Guardrails/);
+
+  const pack = buildFixPackMarkdown(report);
+  assert.match(pack, /# SEO & GEO Fix Pack: https:\/\/demo\.example\.com\/pricing/);
+  assert.match(pack, /One-Click AI Auto-Fix Prompt/);
+  assert.match(pack, /Ready-to-Paste Fix Snippets/);
+  assert.match(pack, /application\/ld\+json/);
+  assert.match(pack, /User-agent: GPTBot/);
 });
 
 test('Chrome extension auditPageSnapshot detects CSR / JS-only hidden content vs true SSR HTML', () => {
@@ -102,7 +141,7 @@ test('All CLI binaries execute properly through npm-style symlinks and repo has 
 
 test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero em-dashes', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.0.0');
+  assert.equal(pkg.version, '2.1.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 
@@ -113,6 +152,7 @@ test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero
     path.join(EXT_DIR, 'popup.html'),
     path.join(EXT_DIR, 'popup.css'),
     path.join(EXT_DIR, 'popup.js'),
+    path.join(EXT_DIR, 'seo-geo-fixes.js'),
   ];
   for (const file of filesToCheck) {
     const content = fs.readFileSync(file, 'utf8');

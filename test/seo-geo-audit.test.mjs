@@ -164,7 +164,7 @@ test('renderScorecardSvg and writeScorecardSvg produce valid XML-escaped 1080x13
   });
   const svg = renderScorecardSvg(report);
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1080 1350"/);
-  assert.match(svg, /Audited with open-backlink-kit v2\.0 · Free tools at buyernova\.com\/tools/);
+  assert.match(svg, /Audited with open-backlink-kit v2\.1 · Free tools at buyernova\.com\/tools/);
   assert.match(svg, /\?&lt;tag&gt;=\.\.\.&amp;b=\.\.\./);
   assert.doesNotMatch(svg, /secret/);
   assert.doesNotMatch(svg, /\u2014/);
@@ -184,6 +184,7 @@ test('auditTarget and CLI audit-url work on both local HTML files and live HTTP 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obk-cli-audit-'));
   const htmlPath = path.join(tmpDir, 'page.html');
   const cardPath = path.join(tmpDir, 'out.svg');
+  const fixPackPath = path.join(tmpDir, 'fix-pack.md');
   const htmlContent = buildOptimalHtml();
   fs.writeFileSync(htmlPath, htmlContent, 'utf8');
 
@@ -201,11 +202,15 @@ test('auditTarget and CLI audit-url work on both local HTML files and live HTTP 
   const { port } = server.address();
 
   try {
-    const cliOut = execFileSync(process.execPath, [BACKLINKS_CLI, 'audit-url', htmlPath, '--card', cardPath], {
-      encoding: 'utf8',
-    });
+    const cliOut = execFileSync(
+      process.execPath,
+      [BACKLINKS_CLI, 'audit-url', htmlPath, '--card', cardPath, '--fix-pack', fixPackPath],
+      { encoding: 'utf8' },
+    );
     assert.match(cliOut, /Score: 100\/100 \(Grade A\+\)/);
     assert.equal(fs.existsSync(cardPath), true);
+    assert.equal(fs.existsSync(fixPackPath), true);
+    assert.match(fs.readFileSync(fixPackPath, 'utf8'), /# SEO & GEO Fix Pack/);
 
     const { stdout: standaloneStdout } = await execFileAsync(
       process.execPath,

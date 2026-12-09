@@ -30,7 +30,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     });
     assert.equal(initRes.result.protocolVersion, '2024-11-05');
     assert.equal(initRes.result.serverInfo.name, 'open-backlink-kit');
-    assert.equal(initRes.result.serverInfo.version, '2.0.0');
+    assert.equal(initRes.result.serverInfo.version, '2.1.0');
 
     // Notifications without id must return null
     const notifRes = await handleMcpMessage({
@@ -47,6 +47,7 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     const toolNames = listRes.result.tools.map((t) => t.name);
     assert.deepEqual(toolNames, [
       'audit_seo_geo_url',
+      'generate_seo_geo_fix_pack',
       'find_whitehat_backlinks',
       'check_90d_page_lock',
     ]);
@@ -67,6 +68,26 @@ test('MCP handleMcpMessage supports initialize, notifications, tools/list, and t
     assert.equal(auditRes.result.isError, false);
     assert.equal(typeof auditRes.result.structuredContent.score, 'number');
     assert.equal(fs.existsSync(svgPath), true);
+
+    // 1b. generate_seo_geo_fix_pack (inside workspaceDir)
+    const fixPackPath = path.join(tmpDir, 'fix-pack.md');
+    const fixRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 30,
+        method: 'tools/call',
+        params: {
+          name: 'generate_seo_geo_fix_pack',
+          arguments: { target: htmlPath, fix_pack_output_path: fixPackPath },
+        },
+      },
+      { stateDir: tmpDir, workspaceDir: tmpDir },
+    );
+    assert.equal(fixRes.result.isError, false);
+    assert.ok(fixRes.result.structuredContent.failedCount > 0);
+    assert.ok(fixRes.result.structuredContent.snippets.length === fixRes.result.structuredContent.failedCount);
+    assert.match(fixRes.result.structuredContent.aiFixPrompt, /Failing Checks to Fix/);
+    assert.equal(fs.existsSync(fixPackPath), true);
 
     // Rejects file reads outside workspaceDir
     const outsideRes = await handleMcpMessage(
@@ -203,7 +224,7 @@ test('bin/open-seo-mcp stdio process enforces initialize before tools/list and c
     assert.equal(responses[0].id, 10);
     assert.equal(responses[0].result.protocolVersion, '2025-03-26');
     assert.equal(responses[1].id, 11);
-    assert.equal(responses[1].result.tools.length, 3);
+    assert.equal(responses[1].result.tools.length, 4);
   } finally {
     child.kill();
     fs.rmSync(tmpState, { recursive: true, force: true });

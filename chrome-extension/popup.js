@@ -11,9 +11,17 @@ import {
   sanitizeUrlForDisplay,
   weightedCharLength,
 } from './seo-geo-core.js';
+import {
+  buildAiFixPrompt,
+  buildCheckFixSnippet,
+  buildFixPackMarkdown,
+} from './seo-geo-fixes.js';
 
 export {
   AI_AND_SEARCH_BOTS as AI_BOTS,
+  buildAiFixPrompt,
+  buildCheckFixSnippet,
+  buildFixPackMarkdown,
   countWords,
   evaluateRobotsTxtForBots as evaluateRobotsTxt,
   sanitizeUrlForDisplay,
@@ -362,7 +370,8 @@ function initPopupUi() {
   const toolbarEl = document.getElementById('toolbar');
   const checksListEl = document.getElementById('checks-list');
   const downloadBtn = document.getElementById('download-png-btn');
-  const copyAllBtn = document.getElementById('copy-all-btn');
+  const copyAiPromptBtn = document.getElementById('copy-ai-prompt-btn');
+  const downloadFixPackBtn = document.getElementById('download-fixpack-btn');
   const rerunBtn = document.getElementById('rerun-btn');
 
   let latestReport = null;
@@ -440,6 +449,7 @@ function initPopupUi() {
       row.appendChild(top);
 
       if (!c.passed) {
+        const snippet = buildCheckFixSnippet(c, report);
         const fixRow = document.createElement('div');
         fixRow.className = 'check-fix-row';
 
@@ -447,17 +457,43 @@ function initPopupUi() {
         fixTxt.className = 'check-fix-text';
         fixTxt.textContent = c.fix;
 
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'copy-fix-btn';
-        copyBtn.textContent = 'Copy Fix';
-        copyBtn.addEventListener('click', () => {
-          copyTextWithFeedback(`[#${String(c.number).padStart(2, '0')} ${c.label}] ${c.fix}`, copyBtn, 'Copy Fix');
+        const drawer = document.createElement('div');
+        drawer.className = 'fix-drawer hidden';
+
+        const drawerHead = document.createElement('div');
+        drawerHead.className = 'fix-drawer-head';
+        const howTo = document.createElement('span');
+        howTo.textContent = snippet.howToApply;
+        const copyCodeBtn = document.createElement('button');
+        copyCodeBtn.type = 'button';
+        copyCodeBtn.className = 'copy-fix-btn';
+        copyCodeBtn.textContent = 'Copy Code';
+        copyCodeBtn.addEventListener('click', () => {
+          copyTextWithFeedback(snippet.code, copyCodeBtn, 'Copy Code');
+        });
+        drawerHead.appendChild(howTo);
+        drawerHead.appendChild(copyCodeBtn);
+
+        const pre = document.createElement('pre');
+        pre.className = 'fix-code-pre';
+        pre.textContent = snippet.code;
+
+        drawer.appendChild(drawerHead);
+        drawer.appendChild(pre);
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'copy-fix-btn';
+        toggleBtn.textContent = 'Fix Code';
+        toggleBtn.addEventListener('click', () => {
+          const isHidden = drawer.classList.toggle('hidden');
+          toggleBtn.textContent = isHidden ? 'Fix Code' : 'Hide';
         });
 
         fixRow.appendChild(fixTxt);
-        fixRow.appendChild(copyBtn);
+        fixRow.appendChild(toggleBtn);
         row.appendChild(fixRow);
+        row.appendChild(drawer);
       }
 
       checksListEl.appendChild(row);
@@ -527,23 +563,26 @@ function initPopupUi() {
     a.remove();
   });
 
-  copyAllBtn.addEventListener('click', () => {
+  copyAiPromptBtn.addEventListener('click', () => {
     if (!latestReport) return;
-    const failed = latestReport.checks.filter((c) => !c.passed);
-    const safeTarget = sanitizeUrlForDisplay(latestReport.displayTarget || latestReport.target);
-    const lines = [
-      `## SEO & GEO Audit: ${safeTarget}`,
-      `Score: ${latestReport.score}/100 (Grade ${latestReport.grade}) | Passed ${latestReport.passedCount}/${latestReport.totalChecks}`,
-      '',
-    ];
-    if (failed.length === 0) {
-      lines.push('- All 12 SEO and GEO signals passed!');
-    } else {
-      for (const f of failed) {
-        lines.push(`- [ ] #${String(f.number).padStart(2, '0')} ${f.label} (${f.value}): ${f.fix}`);
-      }
-    }
-    copyTextWithFeedback(lines.join('\n'), copyAllBtn, 'Copy Fixes');
+    const promptText = buildAiFixPrompt(latestReport);
+    copyTextWithFeedback(promptText, copyAiPromptBtn, '✨ Copy AI Fix Prompt');
+  });
+
+  downloadFixPackBtn.addEventListener('click', () => {
+    if (!latestReport) return;
+    const md = buildFixPackMarkdown(latestReport);
+    const host = normalizeHost(latestReport.target) || 'page';
+    const safeHost = host.replace(/[^a-z0-9.-]/gi, '-');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `seo-geo-fix-pack-${safeHost}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
   rerunBtn.addEventListener('click', () => {

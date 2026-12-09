@@ -38,6 +38,7 @@ import {
 import {
   auditTarget,
   formatAuditReportText,
+  writeFixPackMarkdown,
   writeScorecardSvg,
 } from '../src/seo-geo-audit.mjs';
 import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
@@ -491,20 +492,38 @@ function cmdExportMd(flags) {
 async function cmdAuditUrl(flags, positional) {
   const target = positional[0] || flags.url || flags.target;
   if (!target || typeof target !== 'string') {
-    throw new Error('Usage: backlinks audit-url <url-or-html-file> [--card <out.svg>] [--json]');
+    throw new Error('Usage: backlinks audit-url <url-or-html-file> [--card <out.svg>] [--fix-pack <out.md>] [--json]');
   }
   const report = await auditTarget(target);
   let cardPath = null;
   if (flags.card && typeof flags.card === 'string') {
     cardPath = writeScorecardSvg(report, flags.card);
   }
+  let fixPackPath = null;
+  const rawFixPack = flags['fix-pack'] || flags.fixPack;
+  if (rawFixPack && typeof rawFixPack === 'string') {
+    fixPackPath = writeFixPackMarkdown(report, rawFixPack);
+  }
   if (flags.json) {
-    console.log(JSON.stringify({ ...report, ...(cardPath ? { scorecardSvgPath: cardPath } : {}) }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          ...report,
+          ...(cardPath ? { scorecardSvgPath: cardPath } : {}),
+          ...(fixPackPath ? { fixPackPath } : {}),
+        },
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log(formatAuditReportText(report));
   if (cardPath) {
     console.log(`[OK] Exported Red/Green SEO & GEO Scorecard SVG -> ${cardPath}`);
+  }
+  if (fixPackPath) {
+    console.log(`[OK] Exported Actionable SEO & GEO Fix Pack -> ${fixPackPath}`);
   }
 }
 

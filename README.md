@@ -1,4 +1,4 @@
-# Open Backlink Kit v2.0
+# Open Backlink Kit v2.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
@@ -18,15 +18,15 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
 
 1. **`npx` CLI (`audit-url`, `lock` / `locks`, `backlinks`, `syndicate`)**:
    - **1-Second Zero-JS 12-Point SEO & GEO Auditor**: Audits live URLs or local `.html` files for Google Search Essentials, Bing/Copilot semantic `<table>` extraction, `Schema.org` JSON-LD, AI crawler `robots.txt` access (`GPTBot`, `OAI-SearchBot`, `PerplexityBot`, `ClaudeBot`, `Googlebot`, `Bingbot`), and Answer-First opening paragraphs.
-   - **Shareable Red/Green Scorecard SVG (`--card out.svg`)**: Exports a crisp `1080x1350` 1-page Red/Green visual scorecard ready to attach to GitHub PRs, client reports, X, or LinkedIn.
+   - **Shareable Red/Green Scorecard SVG (`--card out.svg`) & Actionable Fix Pack (`--fix-pack fixes.md`)**: Exports a crisp `1080x1350` Red/Green visual scorecard plus a ready-to-paste Markdown Fix Pack (per-check HTML/JSON-LD/`robots.txt` snippets + 1-click AI auto-fix prompt).
    - **90-Day Transition Rank Cooldown Lock (`lock` / `locks` / `decide-lock`)**: Configurable editorial cooldown lock (default 90 days) that prevents impatient title/H1/slug churn while search engines recrawl and evaluate updates.
    - **3,500+ White-Hat Backlink Targets + Live Verification + Official-API Syndication**: Multi-brand discovery, anchor-spam guardrails, GitHub PR status sync, live HTML link verification, and official REST syndication (DEV.to, LinkedIn, Bluesky).
 2. **Zero-Config Local `MCP Server` (`bin/open-seo-mcp`)**:
-   - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
+   - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `generate_seo_geo_fix_pack`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
 3. **AI Agent `SKILL.md` (`SKILL.md`)**:
    - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
-4. **Chrome Extension MVP (`chrome-extension/`)**:
-   - **SEO & GEO One-Click Auditor** (Manifest V3): Compares **Live Rendered DOM vs Raw Server-Side HTML** in one click to catch CSR/JS-only invisibility, highlights Red/Green fixes, and downloads a `1080x1350` **PNG Scorecard** directly from the popup.
+4. **Chrome Extension (`chrome-extension/`)**:
+   - **SEO & GEO One-Click Auditor v2.1** (Manifest V3): Compares **Live Rendered DOM vs Raw Server-Side HTML** in one click, opens an inline **Fix Code Drawer** with ready-to-paste HTML/JSON-LD/`robots.txt` snippets on every failing check, copies a 1-click **AI Fix Prompt** for ChatGPT/Claude/Cursor, downloads a complete **Fix Pack (.md)**, and exports a `1080x1350` **PNG Scorecard**.
 
 ---
 
@@ -35,8 +35,8 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
 Run directly with zero `npm install` overhead (pure Node.js 18+ built-ins):
 
 ```bash
-# Audit any live URL or local HTML file + generate a 1080x1350 Red/Green SVG scorecard
-npx github:Alexanderhe1212/open-backlink-kit audit-url https://buyernova.com/tools --card scorecard.svg
+# Audit any live URL or local HTML file + generate SVG scorecard + ready-to-paste Fix Pack (.md)
+npx github:Alexanderhe1212/open-backlink-kit audit-url https://buyernova.com/tools --card scorecard.svg --fix-pack fix-pack.md
 
 # Lock an optimized URL for 90 days so edits do not reset Google's Transition Rank window
 npx github:Alexanderhe1212/open-backlink-kit lock https://buyernova.com/tools --days 90 --reason "12/12 SEO+GEO pass"
@@ -79,7 +79,7 @@ node bin/backlinks.mjs find --brand acme-saas --min-dr 60 --free-only --limit 15
 
 ## 2. Zero-Config Local `MCP Server` Setup
 
-Expose `audit_seo_geo_url`, `find_whitehat_backlinks`, and `check_90d_page_lock` to your AI coding assistant over standard JSON-RPC 2.0 `stdio`.
+Expose `audit_seo_geo_url`, `generate_seo_geo_fix_pack`, `find_whitehat_backlinks`, and `check_90d_page_lock` to your AI coding assistant over standard JSON-RPC 2.0 `stdio`.
 
 ### Claude Code
 

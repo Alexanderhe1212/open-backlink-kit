@@ -19,8 +19,17 @@ import {
   weightedCharLength,
 } from '../chrome-extension/seo-geo-core.js';
 
+import {
+  buildAiFixPrompt,
+  buildCheckFixSnippet,
+  buildFixPackMarkdown,
+} from '../chrome-extension/seo-geo-fixes.js';
+
 export {
   AI_AND_SEARCH_BOTS,
+  buildAiFixPrompt,
+  buildCheckFixSnippet,
+  buildFixPackMarkdown,
   countWords,
   decodeHtmlEntities,
   evaluateRobotsTxtForBots,
@@ -264,7 +273,7 @@ export function renderScorecardSvg(report) {
     rowsSvg,
     `  <g transform="translate(48, 1264)">`,
     `    <line x1="0" y1="0" x2="984" y2="0" stroke="#1E293B" stroke-width="2" />`,
-    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.0 · Free tools at buyernova.com/tools</text>`,
+    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v2.1 · Free tools at buyernova.com/tools</text>`,
     `  </g>`,
     `</svg>`,
     '',
@@ -282,6 +291,20 @@ export function writeScorecardSvg(report, outputPath, opts = {}) {
   }
   const svg = renderScorecardSvg(report);
   fs.writeFileSync(resolved, svg, 'utf8');
+  return resolved;
+}
+
+export function writeFixPackMarkdown(report, outputPath, opts = {}) {
+  const resolved = path.resolve(String(outputPath || '').trim());
+  if (!resolved.toLowerCase().endsWith('.md')) {
+    throw new Error('Fix pack output path must end with .md');
+  }
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (opts.allowedRootDir) {
+    assertWithinWorkspaceIfRequired(resolved, opts.allowedRootDir, 'Fix pack Markdown output');
+  }
+  const md = buildFixPackMarkdown(report);
+  fs.writeFileSync(resolved, md, 'utf8');
   return resolved;
 }
 

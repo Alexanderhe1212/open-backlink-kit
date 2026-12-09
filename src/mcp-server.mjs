@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { filterDestinations, mergeDestinationPools } from './lib.mjs';
 import {
   auditTarget,
+  buildAiFixPrompt,
+  buildCheckFixSnippet,
+  buildFixPackMarkdown,
   formatAuditReportText,
+  writeFixPackMarkdown,
   writeScorecardSvg,
 } from './seo-geo-audit.mjs';
 import {
@@ -36,7 +40,7 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '2.0.0',
+  version: '2.1.0',
 };
 
 export const MCP_TOOLS = [
@@ -54,6 +58,25 @@ export const MCP_TOOLS = [
         card_output_path: {
           type: 'string',
           description: 'Optional workspace path ending in .svg to write the 1080x1350 Red/Green SEO & GEO Scorecard.',
+        },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'generate_seo_geo_fix_pack',
+    description:
+      'Audit a URL or workspace HTML file and generate ready-to-paste HTML/JSON-LD/robots.txt fix snippets for every failing SEO & GEO check plus a 1-click AI auto-fix prompt. Optionally saves a complete Fix Pack (.md) inside the workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          description: 'HTTP(S) URL or workspace-relative HTML file path to audit and generate fixes for.',
+        },
+        fix_pack_output_path: {
+          type: 'string',
+          description: 'Optional workspace path ending in .md to save the complete Fix Pack Markdown.',
         },
       },
       required: ['target'],
@@ -235,6 +258,44 @@ async function executeMcpTool(name, args, context = {}) {
     return {
       content: [{ type: 'text', text: textLines.join('\n') }],
       structuredContent: structured,
+      isError: false,
+    };
+  }
+
+  if (name === 'generate_seo_geo_fix_pack') {
+    const target = safeArgs.target || safeArgs.url;
+    if (!target || typeof target !== 'string') {
+      throw new Error('Missing required string parameter "target" (URL or workspace HTML file path).');
+    }
+    const report = await auditTarget(target, { allowedRootDir: workspaceDir });
+    const failing = report.checks.filter((c) => !c.passed);
+    const snippets = failing.map((c) => ({
+      id: c.id,
+      number: c.number,
+      label: c.label,
+      value: c.value,
+      fix: c.fix,
+      ...buildCheckFixSnippet(c, report),
+    }));
+    const aiFixPrompt = buildAiFixPrompt(report);
+    const markdown = buildFixPackMarkdown(report);
+    let fixPackPath = null;
+    const rawOut = safeArgs.fix_pack_output_path || safeArgs.output_path;
+    if (rawOut && typeof rawOut === 'string') {
+      fixPackPath = writeFixPackMarkdown(report, rawOut, { allowedRootDir: workspaceDir });
+    }
+    const textOut = fixPackPath ? `${markdown}\n[OK] Fix Pack saved to: ${fixPackPath}\n` : markdown;
+    return {
+      content: [{ type: 'text', text: textOut }],
+      structuredContent: {
+        target: report.displayTarget || report.target,
+        score: report.score,
+        grade: report.grade,
+        failedCount: failing.length,
+        aiFixPrompt,
+        snippets,
+        ...(fixPackPath ? { fixPackPath } : {}),
+      },
       isError: false,
     };
   }
