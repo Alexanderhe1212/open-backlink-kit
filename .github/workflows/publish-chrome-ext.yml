@@ -55,6 +55,7 @@ jobs:
             -H "Content-Length: 0" -X POST \
             "https://www.googleapis.com/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}/publish")
           echo "$PUB_RES"
+          echo "$PUB_RES" | node -e "const r = JSON.parse(require('fs').readFileSync(0,'utf8')); const ok = Array.isArray(r.status) && r.status.some(s => s === 'OK' || s === 'PUBLISHED_WITH_FRICTION_WARNING'); if (!ok) { console.error('Chrome publish failed:', r); process.exit(1); }"
 
       - name: Upload and publish to Microsoft Edge Add-ons (when Edge Publish API v1.1 secrets are configured)
         env:
@@ -77,9 +78,19 @@ jobs:
             | awk 'tolower($1)=="location:"{gsub(/\r/,"",$2); print $2}')
           echo "Edge upload operation: ${OP_URL}"
 
-          sleep 5
+          if [ -n "$OP_URL" ]; then
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              sleep 5
+              STATUS_JSON=$(curl -sS -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" "$OP_URL")
+              echo "Poll $i: $STATUS_JSON"
+              STATE=$(echo "$STATUS_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.status || '');")
+              if [ "$STATE" = "Succeeded" ]; then break; fi
+              if [ "$STATE" = "Failed" ]; then echo "Edge package upload failed"; exit 1; fi
+            done
+          fi
+
           echo "Submitting Edge product ${EDGE_PRODUCT_ID} for certification..."
-          curl -sS -X POST \
+          curl -fsS -X POST \
             -H "Authorization: ApiKey ${EDGE_API_KEY}" \
             -H "X-ClientID: ${EDGE_CLIENT_ID}" \
             -H "Content-Type: application/json" \
