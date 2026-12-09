@@ -55,3 +55,34 @@ jobs:
             -H "Content-Length: 0" -X POST \
             "https://www.googleapis.com/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}/publish")
           echo "$PUB_RES"
+
+      - name: Upload and publish to Microsoft Edge Add-ons (when Edge Publish API v1.1 secrets are configured)
+        env:
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: |
+          if [ -z "$EDGE_PRODUCT_ID" ] || [ -z "$EDGE_CLIENT_ID" ] || [ -z "$EDGE_API_KEY" ]; then
+            echo "Microsoft Edge Publish API secrets not configured yet. Skipping automated Edge upload."
+            exit 0
+          fi
+
+          echo "Uploading chrome-ext-release.zip to Microsoft Edge Add-ons product ${EDGE_PRODUCT_ID}..."
+          OP_URL=$(curl -sS -D - -o /dev/null -X POST \
+            -H "Authorization: ApiKey ${EDGE_API_KEY}" \
+            -H "X-ClientID: ${EDGE_CLIENT_ID}" \
+            -H "Content-Type: application/zip" \
+            --data-binary @chrome-ext-release.zip \
+            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package" \
+            | awk 'tolower($1)=="location:"{gsub(/\r/,"",$2); print $2}')
+          echo "Edge upload operation: ${OP_URL}"
+
+          sleep 5
+          echo "Submitting Edge product ${EDGE_PRODUCT_ID} for certification..."
+          curl -sS -X POST \
+            -H "Authorization: ApiKey ${EDGE_API_KEY}" \
+            -H "X-ClientID: ${EDGE_CLIENT_ID}" \
+            -H "Content-Type: application/json" \
+            -d '{"notes":"Automated release from GitHub open-backlink-kit. All features run 100% locally with zero login required."}' \
+            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions"
+
