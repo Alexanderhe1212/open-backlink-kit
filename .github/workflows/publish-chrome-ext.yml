@@ -71,19 +71,24 @@ jobs:
           fi
 
           echo "Uploading chrome-ext-release.zip to Microsoft Edge Add-ons product ${EDGE_PRODUCT_ID}..."
-          OP_URL=$(curl -sS -D - -o /dev/null -X POST \
+          OP_ID=$(curl -fsS -D - -o /dev/null -X POST \
             -H "Authorization: ApiKey ${EDGE_API_KEY}" \
             -H "X-ClientID: ${EDGE_CLIENT_ID}" \
             -H "Content-Type: application/zip" \
             --data-binary @chrome-ext-release.zip \
             "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package" \
             | awk 'tolower($1)=="location:"{gsub(/\r/,"",$2); print $2}')
-          echo "Edge upload operation: ${OP_URL}"
+          echo "Edge upload operation ID: ${OP_ID}"
 
-          if [ -n "$OP_URL" ]; then
+          if [ -n "$OP_ID" ]; then
+            POLL_URL="$OP_ID"
+            case "$OP_ID" in
+              http*) ;;
+              *) POLL_URL="https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package/operations/${OP_ID}" ;;
+            esac
             for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
               sleep 5
-              STATUS_JSON=$(curl -sS -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" "$OP_URL")
+              STATUS_JSON=$(curl -sS -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" "$POLL_URL")
               echo "Poll $i: $STATUS_JSON"
               STATE=$(echo "$STATUS_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.status || '');")
               if [ "$STATE" = "Succeeded" ]; then break; fi
