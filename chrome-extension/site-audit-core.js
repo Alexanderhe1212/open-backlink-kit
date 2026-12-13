@@ -222,6 +222,54 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
 
   const totalBlockersFailed = pages.reduce((sum, p) => sum + (p.blockerFailedCount || 0), 0);
 
+  // v3.3.0 Dual Independent Site-Wide Scores & Aggregated Prioritized Jobs (J01..Jn)
+  const avgSeoHealthScore = avg(pages.map((p) => (Number.isFinite(p.seoHealthScore) ? p.seoHealthScore : p.score)));
+  const avgAiVisibilityScore = avg(pages.map((p) => (Number.isFinite(p.aiVisibilityScore) ? p.aiVisibilityScore : p.score)));
+
+  const jobMap = new Map();
+  for (const p of pages) {
+    const pageUrl = p.displayTarget || p.target;
+    for (const j of p.jobs || []) {
+      const existing = jobMap.get(j.key);
+      if (!existing) {
+        jobMap.set(j.key, {
+          key: j.key,
+          title: j.title,
+          severity: j.severity,
+          owner: j.owner,
+          impact: j.impact,
+          effort: j.effort,
+          evidence: j.evidence,
+          affectedUrls: [pageUrl],
+          steps: [...(j.steps || [])],
+          doneWhen: j.doneWhen,
+        });
+      } else {
+        if (!existing.affectedUrls.includes(pageUrl)) {
+          existing.affectedUrls.push(pageUrl);
+        }
+        if ((j.impact || 0) > existing.impact) existing.impact = j.impact;
+      }
+    }
+  }
+  const siteJobs = [...jobMap.values()]
+    .map((j) => {
+      const reach = Math.max(1, Math.min(10, Math.round((j.affectedUrls.length / count) * 10) || 1));
+      const priorityScore = Math.round(((j.impact * reach) / Math.max(1, j.effort)) * 10) / 10;
+      const evSuffix = j.affectedUrls.length > 1 ? ` (observed across ${j.affectedUrls.length}/${pages.length} crawled pages)` : '';
+      return {
+        ...j,
+        reach,
+        priorityScore,
+        evidence: `${j.evidence}${evSuffix}`,
+      };
+    })
+    .sort((a, b) => b.priorityScore - a.priorityScore || b.impact - a.impact)
+    .map((j, idx) => ({
+      id: `J${String(idx + 1).padStart(2, '0')}`,
+      ...j,
+    }));
+
   const dimensions = [
     {
       id: 'indexing',
@@ -293,7 +341,10 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
     llmsTxtFound: hasLlmsTxt,
     overallScore,
     grade,
+    avgSeoHealthScore,
+    avgAiVisibilityScore,
     totalBlockersFailed,
+    jobs: siteJobs,
     pageBreakdown: {
       home: pages.filter((p) => p.pageType === 'home').length,
       product: pages.filter((p) => p.pageType === 'product').length,

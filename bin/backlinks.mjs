@@ -39,6 +39,7 @@ import {
   auditTarget,
   formatAuditReportText,
   writeFixPackMarkdown,
+  writeFixPromptTxt,
   writeGrowthPlanMarkdown,
   writeScorecardSvg,
 } from '../src/seo-geo-audit.mjs';
@@ -48,6 +49,7 @@ import {
   formatSiteAuditText,
   writeLlmsTxt,
   writeSiteAuditHtmlReport,
+  writeSiteFixPromptTxt,
   writeSiteGrowthPlan,
 } from '../src/site-audit.mjs';
 import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
@@ -513,6 +515,14 @@ async function cmdAuditUrl(flags, positional) {
   if (rawFixPack && typeof rawFixPack === 'string') {
     fixPackPath = writeFixPackMarkdown(report, rawFixPack);
   }
+  let fixPromptPath = null;
+  const rawFixPrompt = flags['fix-prompt'] || flags.fixPrompt;
+  if (rawFixPrompt && typeof rawFixPrompt === 'string') {
+    fixPromptPath = writeFixPromptTxt(report, rawFixPrompt, {
+      lang: flags.lang === 'zh' ? 'zh' : 'en',
+      businessGoal: typeof flags.goal === 'string' ? flags.goal : '',
+    });
+  }
   let growthPlanPath = null;
   const rawGrowthPlan = flags['growth-plan'] || flags.growthPlan;
   if (rawGrowthPlan && typeof rawGrowthPlan === 'string') {
@@ -531,6 +541,7 @@ async function cmdAuditUrl(flags, positional) {
           ...report,
           ...(cardPath ? { scorecardSvgPath: cardPath } : {}),
           ...(fixPackPath ? { fixPackPath } : {}),
+          ...(fixPromptPath ? { fixPromptPath } : {}),
           ...(growthPlanPath ? { growthPlanPath } : {}),
         },
         null,
@@ -545,6 +556,9 @@ async function cmdAuditUrl(flags, positional) {
   }
   if (fixPackPath) {
     console.log(`[OK] Exported Actionable SEO & GEO Fix Pack -> ${fixPackPath}`);
+  }
+  if (fixPromptPath) {
+    console.log(`[OK] Exported Prioritized AI Fix Prompt -> ${fixPromptPath}`);
   }
   if (growthPlanPath) {
     console.log(`[OK] Exported 30-Day AI SEO & GEO Growth Plan -> ${growthPlanPath}`);
@@ -730,6 +744,11 @@ async function cmdAuditSite(flags, positional) {
   if (rawLlms && typeof rawLlms === 'string') {
     llmsTxtPath = writeLlmsTxt(summary, rawLlms, { businessGoal });
   }
+  let fixPromptPath = null;
+  const rawSiteFixPrompt = flags['fix-prompt'] || flags.fixPrompt;
+  if (rawSiteFixPrompt && typeof rawSiteFixPrompt === 'string') {
+    fixPromptPath = writeSiteFixPromptTxt(summary, rawSiteFixPrompt, { lang, businessGoal });
+  }
 
   if (flags.json) {
     console.log(
@@ -739,6 +758,7 @@ async function cmdAuditSite(flags, positional) {
           ...(reportPath ? { htmlReportPath: reportPath } : {}),
           ...(growthPlanPath ? { growthPlanPath } : {}),
           ...(llmsTxtPath ? { llmsTxtPath } : {}),
+          ...(fixPromptPath ? { fixPromptPath } : {}),
         },
         null,
         2,
@@ -750,6 +770,7 @@ async function cmdAuditSite(flags, positional) {
   if (reportPath) console.log(`[OK] Exported Whole-Site Executive HTML Report -> ${reportPath}`);
   if (growthPlanPath) console.log(`[OK] Exported Whole-Site 30-Day AI Growth Plan -> ${growthPlanPath}`);
   if (llmsTxtPath) console.log(`[OK] Generated ready-to-upload llms.txt -> ${llmsTxtPath}`);
+  if (fixPromptPath) console.log(`[OK] Exported Prioritized Whole-Site AI Fix Prompt -> ${fixPromptPath}`);
 }
 
 export async function runBacklinksCli(argv = process.argv.slice(2)) {

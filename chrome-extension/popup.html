@@ -13,7 +13,7 @@
           <div class="brand-title-group">
             <img src="icon48.png" alt="Auditor Icon" class="brand-icon" width="24" height="24" />
             <h1 class="brand-title">SEO &amp; GEO Auditor</h1>
-            <span class="version-pill">v3.2</span>
+            <span class="version-pill">v3.3</span>
           </div>
           <div class="header-actions">
             <select id="site-limit-select" class="limit-select" aria-label="Max pages to scan" title="Max pages to scan">
@@ -32,9 +32,15 @@
 
       <section id="hero-card" class="hero-card" aria-live="polite">
         <div class="hero-left">
-          <div class="eyebrow">GOOGLE &amp; BING OFFICIAL 13-SIGNAL SCORE</div>
+          <div class="eyebrow">SEO HEALTH &amp; AI VISIBILITY AUDITOR</div>
           <div id="summary-line" class="summary-line">Comparing raw server HTML vs live DOM...</div>
+          <div id="dual-scores-row" class="dual-scores-row hidden">
+            <span id="seo-health-pill" class="dual-pill">SEO --/100</span>
+            <span id="ai-visibility-pill" class="dual-pill">AI --/100</span>
+            <span id="ttfb-pill" class="dual-pill hidden">TTFB --ms</span>
+          </div>
           <div id="hydration-badge" class="hydration-badge hidden"></div>
+          <div id="edge-badge" class="hydration-badge hydration-warn hidden"></div>
           <div id="delta-badge" class="hydration-badge hydration-ok hidden"></div>
         </div>
         <div id="score-box" class="score-box score-neutral">
@@ -58,16 +64,21 @@
         <button id="copy-ai-prompt-btn" type="button" class="primary-btn">
           ✨ Copy AI Fix Prompt
         </button>
+        <button id="download-fix-prompt-btn" type="button" class="primary-btn prompt-dl-btn">
+          📥 Download fix-prompt.txt
+        </button>
         <button id="download-growth-btn" type="button" class="primary-btn growth-btn">
           🚀 30d AI Growth Plan
         </button>
         <button id="download-fixpack-btn" type="button" class="secondary-btn">
           Fix Pack (.md)
         </button>
-        <button id="download-png-btn" type="button" class="secondary-btn">
+        <button id="download-png-btn" type="button" class="secondary-btn toolbar-span-2">
           Card (PNG)
         </button>
       </div>
+
+      <section id="jobs-panel" class="jobs-panel hidden" aria-live="polite"></section>
 
       <section id="site-panel" class="site-panel hidden" aria-live="polite"></section>
 

@@ -1,4 +1,4 @@
-# Open Backlink Kit v3.2
+# Open Backlink Kit v3.3
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
@@ -33,7 +33,7 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
 3. **AI Agent `SKILL.md` (`SKILL.md`)**:
    - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
 4. **Browser Extension ([Chrome Web Store](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo) | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/oieodonoblikabakfalmghlnjcinohnn) | `chrome-extension/`)**:
-   - **SEO & GEO Auditor v3.2** (Manifest V3, **EN / 中文** toggle): Compares **Live Rendered DOM vs Raw Server-Side HTML** across 13 official Google & Microsoft standards, scans whole websites in 1 click (configurable `10 / 25 / 50 / 100` pages), detects & generates `/llms.txt`, tracks **Before → After** score gains locally, opens an inline **Fix Code Drawer** on every failing check, copies a 1-click **AI Fix Prompt**, exports a **30-Day AI Growth Plan (.md)**, and saves a `1080x1350` **PNG Scorecard** or interactive dark **HTML Dashboard**.
+   - **SEO & GEO Auditor v3.3** (Manifest V3, **EN / 中文** toggle, least-privilege `activeTab` + `scripting` permissions): Computes **Dual Independent Scores** (`SEO Health 0-100` & `AI Visibility Readiness 0-100`), detects **Cloudflare Email Obfuscation** (`/cdn-cgi/l/email-protection` & `[email protected]`), measures real navigation **TTFB** (`>= 1,800 ms` AI retrieval cliff), separates **AI Search Bots** (`OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `PerplexityBot`) from **AI Training Bots** (`GPTBot`, `ClaudeBot`, `Google-Extended`), verifies **Raw HTML vs Rendered DOM Parity** (word parity %, H1, canonical, JSON-LD), groups findings into prioritized business-impact **Jobs (`J01`, `J02`, `J03`...)**, and exports a 1-click **`fix-prompt-<domain>.txt`** for Claude Code / Cursor / Codex / Antigravity alongside the 30-Day AI Growth Plan, Fix Pack (`.md`), `/llms.txt`, PNG Scorecard, and Whole-Site HTML Dashboard.
 
 ---
 
@@ -42,8 +42,8 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
 Run directly with zero `npm install` overhead (pure Node.js 18+ built-ins):
 
 ```bash
-# Audit any live URL or local HTML file + generate SVG scorecard + Fix Pack + 30-Day AI Growth Plan
-npx github:Alexanderhe1212/open-backlink-kit audit-url https://buyernova.com/tools --card scorecard.svg --fix-pack fix-pack.md --growth-plan growth-plan.md
+# Audit any live URL or local HTML file + generate SVG scorecard + Fix Pack + Prioritized fix-prompt.txt + 30-Day AI Growth Plan
+npx github:Alexanderhe1212/open-backlink-kit audit-url https://buyernova.com/tools --card scorecard.svg --fix-pack fix-pack.md --fix-prompt fix-prompt.txt --growth-plan growth-plan.md
 
 # Lock an optimized URL for 90 days so edits do not reset Google's Transition Rank window
 npx github:Alexanderhe1212/open-backlink-kit lock https://buyernova.com/tools --days 90 --reason "12/12 SEO+GEO pass"

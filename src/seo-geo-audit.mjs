@@ -8,10 +8,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   AI_AND_SEARCH_BOTS,
+  AI_SEARCH_BOTS,
+  AI_TRAINING_BOTS,
+  SEARCH_ENGINE_BOTS,
+  TTFB_AI_CLIFF_MS,
+  buildPrioritizedJobs,
   countWords,
   decodeHtmlEntities,
+  detectCloudflareEmailObfuscation,
+  evaluateAiBotAccess,
   evaluateRobotsTxtForBots,
   evaluateSeoGeoCore,
+  evaluateTtfbSignal,
+  extractHreflangSignals,
+  extractSnippetControls,
   parseAttributes,
   sanitizeUrlForDisplay,
   stripHtmlToText,
@@ -24,17 +34,29 @@ import {
   buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
+  buildJobsFixPrompt,
 } from '../chrome-extension/seo-geo-fixes.js';
 
 export {
   AI_AND_SEARCH_BOTS,
+  AI_SEARCH_BOTS,
+  AI_TRAINING_BOTS,
+  SEARCH_ENGINE_BOTS,
+  TTFB_AI_CLIFF_MS,
   buildAiFixPrompt,
   buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
+  buildJobsFixPrompt,
+  buildPrioritizedJobs,
   countWords,
   decodeHtmlEntities,
+  detectCloudflareEmailObfuscation,
+  evaluateAiBotAccess,
   evaluateRobotsTxtForBots,
+  evaluateTtfbSignal,
+  extractHreflangSignals,
+  extractSnippetControls,
   parseAttributes,
   sanitizeUrlForDisplay,
   stripHtmlToText,
@@ -61,15 +83,17 @@ function assertWithinWorkspaceIfRequired(resolvedPath, allowedRootDir, label) {
 async function fetchTextWithCap(url, { timeoutMs = 10000, maxBytes = 5 * 1024 * 1024 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const startedAt = performance.now();
   try {
     const res = await fetch(url, {
       redirect: 'follow',
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit-Auditor/2.0; +https://buyernova.com/tools)',
+        'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit-Auditor/3.3; +https://buyernova.com/tools)',
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
       },
     });
+    const ttfbMs = Math.max(0, Math.round(performance.now() - startedAt));
     const reader = res.body?.getReader?.();
     let text = '';
     if (reader) {
@@ -101,6 +125,7 @@ async function fetchTextWithCap(url, { timeoutMs = 10000, maxBytes = 5 * 1024 * 
       finalUrl: res.url || url,
       contentType: res.headers.get('content-type') || '',
       xRobotsTag: res.headers.get('x-robots-tag') || '',
+      ttfbMs,
       text,
     };
   } catch (err) {
@@ -110,6 +135,7 @@ async function fetchTextWithCap(url, { timeoutMs = 10000, maxBytes = 5 * 1024 * 
       finalUrl: url,
       contentType: '',
       xRobotsTag: '',
+      ttfbMs: null,
       text: '',
       error: err.message,
     };
@@ -192,6 +218,7 @@ export async function auditTarget(target, opts = {}) {
     robotsTxt,
     robotsTxtStatus,
     xRobotsTag: pageRes.xRobotsTag,
+    ttfbMs: pageRes.ttfbMs,
     auditedAt: opts.auditedAt,
   });
 }
@@ -276,7 +303,7 @@ export function renderScorecardSvg(report) {
     rowsSvg,
     `  <g transform="translate(48, 1264)">`,
     `    <line x1="0" y1="0" x2="984" y2="0" stroke="#1E293B" stroke-width="2" />`,
-    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v3.2 · Free tools at buyernova.com/tools</text>`,
+    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v3.3 · Free tools at buyernova.com/tools</text>`,
     `  </g>`,
     `</svg>`,
     '',
@@ -330,11 +357,33 @@ export function writeGrowthPlanMarkdown(report, outputPath, opts = {}) {
   return resolved;
 }
 
+export function writeFixPromptTxt(report, outputPath, opts = {}) {
+  const resolved = path.resolve(String(outputPath || '').trim());
+  if (!resolved.toLowerCase().endsWith('.txt')) {
+    throw new Error('Fix prompt output path must end with .txt');
+  }
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (opts.allowedRootDir) {
+    assertWithinWorkspaceIfRequired(resolved, opts.allowedRootDir, 'Fix prompt output');
+  }
+  const txt = buildJobsFixPrompt(report, {
+    lang: opts.lang,
+    businessGoal: opts.businessGoal,
+  });
+  fs.writeFileSync(resolved, txt, 'utf8');
+  return resolved;
+}
+
 export function formatAuditReportText(report) {
   const displayTarget = report.displayTarget || sanitizeUrlForDisplay(report.target);
+  const ttfbText = report.edgeSignals?.ttfb?.measured ? ` | TTFB: ${report.edgeSignals.ttfb.ms}ms` : '';
+  const dualText = Number.isFinite(report.seoHealthScore) && Number.isFinite(report.aiVisibilityScore)
+    ? `SEO Health: ${report.seoHealthScore}/100 (${report.seoHealthGrade}) | AI Visibility: ${report.aiVisibilityScore}/100 (${report.aiVisibilityGrade})${ttfbText}`
+    : '';
   const lines = [
     `=== SEO & GEO 12-Point Audit: ${displayTarget} ===`,
     `Score: ${report.score}/100 (Grade ${report.grade}) | Passed: ${report.passedCount}/${report.totalChecks} | Audited: ${String(report.auditedAt).slice(0, 19)}Z`,
+    ...(dualText ? [dualText] : []),
     '',
   ];
   for (const c of report.checks) {
@@ -345,8 +394,14 @@ export function formatAuditReportText(report) {
       lines.push(`       Fix: ${c.fix}`);
     }
   }
-  if (report.failedCount === 0) {
-    lines.push('', 'All 12 SEO & GEO signals passed. Ready for search indexing and AI citations.');
+  if (Array.isArray(report.jobs) && report.jobs.length > 0) {
+    lines.push('', `Prioritized Business-Impact Jobs (${report.jobs.length}):`);
+    for (const j of report.jobs.slice(0, 5)) {
+      lines.push(`- ${j.id} [${j.severity.toUpperCase()}] ${j.title} (Owner: ${j.owner}, Priority: ${j.priorityScore})`);
+    }
+  }
+  if (report.failedCount === 0 && (!report.jobs || report.jobs.length === 0)) {
+    lines.push('', 'All SEO & GEO signals passed. Ready for search indexing and AI citations.');
   } else {
     lines.push('', `Action required: fix ${report.failedCount} failed signal(s) above, then lock the URL for 90 days.`);
   }

@@ -1,5 +1,5 @@
 /**
- * Open Backlink Kit v2.4 - Shared Pure 13-Point Official Google & Microsoft SEO/GEO Core
+ * Open Backlink Kit v3.3 - Shared Pure Official Google & Microsoft SEO/GEO Core
  * Calibrated to Google Search Essentials, Google Mobile-First Indexing,
  * Microsoft Bing/Copilot Webmaster Guidelines, RFC 9309, and W3C WAI.
  * Zero dependencies, zero Node/Browser globals. Shared by CLI, MCP Server, and Chrome Extension.
@@ -18,6 +18,26 @@ export const AI_AND_SEARCH_BOTS = [
   'PerplexityBot',
   'ClaudeBot',
 ];
+
+export const SEARCH_ENGINE_BOTS = [
+  'Googlebot',
+  'Bingbot',
+];
+
+export const AI_SEARCH_BOTS = [
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'Claude-SearchBot',
+  'PerplexityBot',
+];
+
+export const AI_TRAINING_BOTS = [
+  'GPTBot',
+  'ClaudeBot',
+  'Google-Extended',
+];
+
+export const TTFB_AI_CLIFF_MS = 1800;
 
 const SHARE_OR_AUTH_URL_PATTERNS = [
   /twitter\.com\/intent\//i,
@@ -271,6 +291,33 @@ export function extractJsonLdSchemas(rawHtml) {
   let validBlocks = 0;
   let invalidBlocks = 0;
   let hasSchemaContext = false;
+  let hasOrganization = false;
+  let orgHasLogo = false;
+  let orgHasSameAs = false;
+  let orgSameAsCount = 0;
+
+  const isValidHttpUrl = (val) => typeof val === 'string' && /^https?:\/\/.+/i.test(val.trim());
+
+  const inspectOrgNode = (node) => {
+    hasOrganization = true;
+    const logo = node.logo;
+    if (isValidHttpUrl(logo)) {
+      orgHasLogo = true;
+    } else if (logo && typeof logo === 'object' && (isValidHttpUrl(logo.url) || isValidHttpUrl(logo.contentUrl))) {
+      orgHasLogo = true;
+    }
+    const sameAs = node.sameAs;
+    if (isValidHttpUrl(sameAs)) {
+      orgHasSameAs = true;
+      orgSameAsCount = Math.max(orgSameAsCount, 1);
+    } else if (Array.isArray(sameAs)) {
+      const validUrls = sameAs.filter(isValidHttpUrl);
+      if (validUrls.length > 0) {
+        orgHasSameAs = true;
+        orgSameAsCount = Math.max(orgSameAsCount, validUrls.length);
+      }
+    }
+  };
 
   const walk = (node, inheritedSchemaCtx) => {
     if (!node || typeof node !== 'object') return;
@@ -288,8 +335,12 @@ export function extractJsonLdSchemas(rawHtml) {
       for (const t of rawTypes) {
         if (typeof t === 'string' && t.trim()) {
           const cleanType = t.trim().replace(/^https?:\/\/(www\.)?schema\.org\//i, '');
-          if (RECOGNIZED_SCHEMA_TYPES.has(cleanType.toLowerCase())) {
+          const lowerType = cleanType.toLowerCase();
+          if (RECOGNIZED_SCHEMA_TYPES.has(lowerType)) {
             recognizedInSchemaOrg.push(cleanType);
+          }
+          if (lowerType === 'organization' || lowerType === 'corporation' || lowerType === 'localbusiness') {
+            inspectOrgNode(node);
           }
         }
       }
@@ -299,6 +350,8 @@ export function extractJsonLdSchemas(rawHtml) {
       for (const g of node['@graph']) walk(g, localHasCtx);
     }
     if (node.mainEntity) walk(node.mainEntity, localHasCtx);
+    if (node.publisher) walk(node.publisher, localHasCtx);
+    if (node.author) walk(node.author, localHasCtx);
   };
 
   let m;
@@ -322,6 +375,12 @@ export function extractJsonLdSchemas(rawHtml) {
     invalidBlocks,
     hasSchemaContext,
     recognizedTypes: [...new Set(recognizedInSchemaOrg)],
+    entity: {
+      hasOrganization,
+      orgHasLogo,
+      orgHasSameAs,
+      orgSameAsCount,
+    },
   };
 }
 
@@ -431,6 +490,449 @@ export function evaluateXRobotsTagHeader(xRobotsTag, bots = AI_AND_SEARCH_BOTS) 
   return hits;
 }
 
+export function evaluateAiBotAccess(robotsTxt, targetPath = '/') {
+  const searchEval = evaluateRobotsTxtForBots(robotsTxt, targetPath, SEARCH_ENGINE_BOTS);
+  const aiSearchEval = evaluateRobotsTxtForBots(robotsTxt, targetPath, AI_SEARCH_BOTS);
+  const aiTrainingEval = evaluateRobotsTxtForBots(robotsTxt, targetPath, AI_TRAINING_BOTS);
+  return {
+    searchEngines: {
+      blocked: searchEval.blockedBots,
+      allowed: searchEval.allowedBots,
+    },
+    aiSearch: {
+      blocked: aiSearchEval.blockedBots,
+      allowed: aiSearchEval.allowedBots,
+    },
+    aiTraining: {
+      blocked: aiTrainingEval.blockedBots,
+      allowed: aiTrainingEval.allowedBots,
+      infoOnly: true,
+    },
+  };
+}
+
+export function detectCloudflareEmailObfuscation(rawHtml) {
+  const src = String(rawHtml || '');
+  const linkMatches = src.match(/\/cdn-cgi\/l\/email-protection(?:[#?"'\s>]|$)/gi) || [];
+  const placeholderMatches = src.match(/\[email(?:\s|&#160;|&nbsp;)+protected\]/gi) || [];
+  const detected = linkMatches.length > 0 || placeholderMatches.length > 0;
+  return {
+    detected,
+    linkCount: linkMatches.length,
+    placeholderCount: placeholderMatches.length,
+  };
+}
+
+export function extractSnippetControls(allMetas = [], xRobotsTag = '', rawHtml = '') {
+  const directives = new Set();
+  for (const m of allMetas) {
+    const name = String(m.name || '').toLowerCase();
+    if (!['robots', 'googlebot', 'bingbot', 'oai-searchbot', 'perplexitybot', 'chatgpt-user', 'claude-searchbot'].includes(name)) {
+      continue;
+    }
+    const content = String(m.content || '').toLowerCase();
+    if (/\bnosnippet\b/.test(content)) directives.add(`${name}:nosnippet`);
+    if (/\bmax-snippet\s*:\s*0\b/.test(content)) directives.add(`${name}:max-snippet:0`);
+    if (/\bnoarchive\b/.test(content)) directives.add(`${name}:noarchive`);
+  }
+  const headerLower = String(xRobotsTag || '').toLowerCase();
+  if (/\bnosnippet\b/.test(headerLower)) directives.add('x-robots-tag:nosnippet');
+  if (/\bmax-snippet\s*:\s*0\b/.test(headerLower)) directives.add('x-robots-tag:max-snippet:0');
+  if (/\bnoarchive\b/.test(headerLower)) directives.add('x-robots-tag:noarchive');
+
+  const dataNosnippetMatches = String(rawHtml || '').match(/\bdata-nosnippet\b/gi) || [];
+  const directiveList = [...directives];
+  return {
+    hasNosnippet: directiveList.some((d) => d.endsWith(':nosnippet')),
+    hasMaxSnippetZero: directiveList.some((d) => d.endsWith(':max-snippet:0')),
+    hasNoarchive: directiveList.some((d) => d.endsWith(':noarchive')),
+    dataNosnippetCount: dataNosnippetMatches.length,
+    directives: directiveList,
+  };
+}
+
+export function extractHreflangSignals(headHtml = '', url = '', canonicalHref = '') {
+  const links = scanStartTags(headHtml, 'link')
+    .map((t) => t.attrs)
+    .filter((a) => String(a.rel || '').toLowerCase().split(/\s+/).includes('alternate') && a.hreflang);
+
+  const count = links.length;
+  if (count === 0) {
+    return {
+      count: 0,
+      hasHreflang: false,
+      hasXDefault: false,
+      hasInvalidCodes: false,
+      hasRelativeHrefs: false,
+      hasSelfReference: true,
+      consistent: true,
+      issues: [],
+    };
+  }
+
+  const bcp47Re = /^(x-default|[a-z]{2,3}(?:-[a-z0-9]{2,8})*)$/i;
+  let hasXDefault = false;
+  let hasInvalidCodes = false;
+  let hasRelativeHrefs = false;
+  let hasSelfReference = false;
+  const pageKey = normalizeComparablePageUrl(canonicalHref || url);
+
+  for (const l of links) {
+    const code = String(l.hreflang || '').trim();
+    const href = String(l.href || '').trim();
+    if (code.toLowerCase() === 'x-default') hasXDefault = true;
+    if (!bcp47Re.test(code)) hasInvalidCodes = true;
+    if (!/^https?:\/\/.+/i.test(href)) hasRelativeHrefs = true;
+    if (pageKey && /^https?:\/\/.+/i.test(href) && normalizeComparablePageUrl(href) === pageKey) {
+      hasSelfReference = true;
+    }
+  }
+  if (!pageKey) hasSelfReference = true;
+
+  const issues = [];
+  if (hasInvalidCodes) issues.push('invalid hreflang language/region code');
+  if (hasRelativeHrefs) issues.push('relative hreflang URL (must be absolute https://)');
+  if (!hasSelfReference) issues.push('missing self-referencing hreflang entry');
+  if (count >= 2 && !hasXDefault) issues.push('missing x-default fallback');
+
+  return {
+    count,
+    hasHreflang: true,
+    hasXDefault,
+    hasInvalidCodes,
+    hasRelativeHrefs,
+    hasSelfReference,
+    consistent: issues.length === 0,
+    issues,
+  };
+}
+
+export function evaluateTtfbSignal(ttfbMs) {
+  const valid = ttfbMs !== null && ttfbMs !== undefined && Number.isFinite(Number(ttfbMs)) && Number(ttfbMs) >= 0;
+  if (!valid) {
+    return {
+      ms: null,
+      measured: false,
+      overAiCliff: false,
+      thresholdMs: TTFB_AI_CLIFF_MS,
+      status: 'unmeasured',
+    };
+  }
+  const ms = Math.round(Number(ttfbMs));
+  const overAiCliff = ms >= TTFB_AI_CLIFF_MS;
+  const status = overAiCliff ? 'cliff' : (ms >= 800 ? 'warn' : 'fast');
+  return {
+    ms,
+    measured: true,
+    overAiCliff,
+    thresholdMs: TTFB_AI_CLIFF_MS,
+    status,
+  };
+}
+
+function scoreToGrade(val) {
+  return val >= 95 ? 'A+' : (val >= 85 ? 'A' : (val >= 70 ? 'B' : (val >= 50 ? 'C' : 'D')));
+}
+
+export function buildPrioritizedJobs(report) {
+  if (!report || typeof report !== 'object') return [];
+  const rawJobs = [];
+  const pageUrl = report.displayTarget || report.target || '(page)';
+  const checkById = new Map((report.checks || []).map((c) => [c.id, c]));
+
+  const addJob = ({ key, title, severity, owner, impact, reach, effort, evidence, steps, doneWhen, affectedUrls }) => {
+    const safeEffort = Math.max(1, Number(effort) || 1);
+    const priorityScore = Math.round((((Number(impact) || 1) * (Number(reach) || 1)) / safeEffort) * 10) / 10;
+    rawJobs.push({
+      key,
+      title,
+      severity,
+      owner,
+      impact,
+      reach,
+      effort: safeEffort,
+      priorityScore,
+      evidence,
+      affectedUrls: affectedUrls && affectedUrls.length ? affectedUrls : [pageUrl],
+      steps,
+      doneWhen,
+    });
+  };
+
+  // 1. HTTP Access / Reachability
+  const httpCheck = checkById.get('http_status');
+  if (httpCheck && !httpCheck.passed) {
+    addJob({
+      key: 'http_access',
+      title: 'Restore HTTP 200 HTML response for crawlers',
+      severity: 'critical',
+      owner: 'DevOps / CDN',
+      impact: 10,
+      reach: 10,
+      effort: 2,
+      evidence: `Observed ${httpCheck.value} on ${pageUrl}.`,
+      steps: [
+        'Inspect origin server logs and CDN/WAF rules blocking unauthenticated crawler requests.',
+        'Ensure the canonical URL returns HTTP 200 OK with Content-Type: text/html; charset=utf-8.',
+      ],
+      doneWhen: 'Unauthenticated curl/fetch to the URL returns HTTP 200 text/html.',
+    });
+  }
+
+  // 2. AI Search Bot & Search Engine Blocking (separated from training bots)
+  const botAccess = report.aiBotAccess;
+  const robotsCheck = checkById.get('ai_crawler_robots');
+  const blockedSearch = botAccess?.searchEngines?.blocked || [];
+  const blockedAiSearch = botAccess?.aiSearch?.blocked || [];
+  const hasMetaNoindex = robotsCheck && !robotsCheck.passed && /noindex/i.test(String(robotsCheck.value || ''));
+  if (hasMetaNoindex || blockedSearch.length > 0 || blockedAiSearch.length > 0) {
+    const blockedList = [...blockedSearch, ...blockedAiSearch];
+    addJob({
+      key: 'ai_search_bots_blocked',
+      title: 'Unblock Search & AI Search retrieval bots',
+      severity: 'critical',
+      owner: 'Engineering / SEO',
+      impact: 10,
+      reach: 9,
+      effort: 1,
+      evidence: hasMetaNoindex
+        ? `Page has noindex directive (${robotsCheck.value}).`
+        : `robots.txt blocks retrieval bots: ${blockedList.join(', ')}.`,
+      steps: [
+        ...(hasMetaNoindex ? ['Remove noindex from <meta name="robots"> and X-Robots-Tag HTTP response headers.'] : []),
+        ...(blockedList.length > 0
+          ? [`Allow ${blockedList.join(', ')} in /robots.txt (keep AI training bots like GPTBot/ClaudeBot separate if desired).`]
+          : []),
+        'Verify /robots.txt returns HTTP 200 OK.',
+      ],
+      doneWhen: 'All search engines (Googlebot, Bingbot) and AI search bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot) are allowed and no noindex tag is present.',
+    });
+  }
+
+  // 3. Raw HTML vs Rendered DOM Parity / CSR Starvation
+  const wordsCheck = checkById.get('static_word_count');
+  const parity = report.parity;
+  if ((parity && parity.csrStarvation) || (wordsCheck && !wordsCheck.passed)) {
+    const evParts = [];
+    if (parity && parity.available) {
+      evParts.push(`Raw HTML has ${parity.rawWords} words vs ${parity.domWords} rendered DOM words (${parity.wordParityPct}% parity)`);
+      if (parity.h1?.missingInRaw) evParts.push('H1 missing in raw HTML');
+      if (parity.canonical?.missingInRaw) evParts.push('canonical missing in raw HTML');
+      if (parity.jsonLd?.missingInRaw) evParts.push('JSON-LD missing in raw HTML');
+    } else {
+      evParts.push(`Static HTML word count is ${report.staticWords} (target >= 300 words without JS)`);
+    }
+    addJob({
+      key: 'csr_rendering_gap',
+      title: 'Eliminate JS-only CSR starvation via SSR or pre-rendering',
+      severity: 'critical',
+      owner: 'Engineering',
+      impact: 9,
+      reach: 9,
+      effort: 4,
+      evidence: `${evParts.join('; ')}.`,
+      steps: [
+        'Enable SSR, SSG, or edge pre-rendering so primary body copy (>=300 words), <h1>, <link rel="canonical">, and JSON-LD ship in the initial HTML payload.',
+        'Avoid hydrating critical headings, product specs, or schema blocks exclusively on client-side mount.',
+      ],
+      doneWhen: 'Raw HTML word parity is >= 80% of rendered DOM with >= 300 static words, plus H1, canonical, and JSON-LD present in view-source.',
+    });
+  }
+
+  // 4. TTFB >= 1800ms AI Retrieval Cliff
+  const ttfb = report.edgeSignals?.ttfb;
+  if (ttfb && ttfb.overAiCliff) {
+    addJob({
+      key: 'ttfb_ai_cliff',
+      title: 'Reduce TTFB below 1,800 ms AI retrieval timeout cliff',
+      severity: 'high',
+      owner: 'DevOps / CDN',
+      impact: 8,
+      reach: 9,
+      effort: 3,
+      evidence: `Measured TTFB is ${ttfb.ms} ms (exceeds ${ttfb.thresholdMs} ms AI retrieval safety threshold).`,
+      steps: [
+        'Enable CDN full-page edge caching (e.g. Cloudflare Cache Rules / stale-while-revalidate) for anonymous HTML requests.',
+        'Optimize slow origin database queries, cold-start serverless functions, or blocking middleware.',
+        'Ensure gzip/brotli compression and HTTP/2 or HTTP/3 are active at the edge.',
+      ],
+      doneWhen: 'Measured navigation and HTTP TTFB stays consistently under 800 ms (and always below 1,800 ms).',
+    });
+  }
+
+  // 5. Cloudflare Email Obfuscation Pitfall
+  const cfEmail = report.edgeSignals?.cloudflareEmailObfuscation;
+  if (cfEmail && cfEmail.detected) {
+    addJob({
+      key: 'cloudflare_email_obfuscation',
+      title: 'Disable Cloudflare Email Obfuscation to stop /cdn-cgi/ 404s & contact hiding',
+      severity: 'high',
+      owner: 'DevOps / CDN',
+      impact: 7,
+      reach: 8,
+      effort: 1,
+      evidence: `Detected ${cfEmail.linkCount} /cdn-cgi/l/email-protection link(s) and ${cfEmail.placeholderCount} [email protected] token(s) in raw HTML.`,
+      steps: [
+        'In Cloudflare Dashboard -> Scrape Shield -> disable "Email Address Obfuscation" (or create a Configuration Rule disabling it on public marketing/docs routes).',
+        'Render public business contact addresses cleanly or route inquiries through a server-rendered contact form so crawlers do not hit /cdn-cgi/l/email-protection 404s.',
+      ],
+      doneWhen: 'Zero /cdn-cgi/l/email-protection links and zero [email protected] placeholders appear in raw HTML.',
+    });
+  }
+
+  // 6. Snippet & Archive Restrictions
+  const snip = report.edgeSignals?.snippetControls;
+  if (snip && (snip.hasNosnippet || snip.hasMaxSnippetZero || snip.hasNoarchive || snip.dataNosnippetCount > 0)) {
+    const flags = [...snip.directives, ...(snip.dataNosnippetCount > 0 ? [`data-nosnippet(${snip.dataNosnippetCount})`] : [])];
+    addJob({
+      key: 'snippet_restrictions',
+      title: 'Remove restrictive nosnippet / noarchive directives blocking AI quotes',
+      severity: snip.hasNosnippet || snip.hasMaxSnippetZero ? 'high' : 'medium',
+      owner: 'Engineering / SEO',
+      impact: snip.hasNosnippet || snip.hasMaxSnippetZero ? 9 : 6,
+      reach: 7,
+      effort: 1,
+      evidence: `Detected snippet restriction(s): ${flags.join(', ')}.`,
+      steps: [
+        'Remove nosnippet, max-snippet:0, and noarchive from <meta name="robots"> and X-Robots-Tag headers on public content pages.',
+        'Remove data-nosnippet attributes from key answer paragraphs, product specs, and comparison tables.',
+      ],
+      doneWhen: 'No nosnippet, max-snippet:0, noarchive, or unintended data-nosnippet attributes appear on public content.',
+    });
+  }
+
+  // 7. Canonical & Hreflang Consistency
+  const canonCheck = checkById.get('canonical_tag');
+  const hreflang = report.hreflang;
+  if ((canonCheck && !canonCheck.passed) || (hreflang && !hreflang.consistent)) {
+    const parts = [];
+    if (canonCheck && !canonCheck.passed) parts.push(`Canonical: ${canonCheck.value}`);
+    if (hreflang && !hreflang.consistent) parts.push(`Hreflang: ${hreflang.issues.join(', ')}`);
+    addJob({
+      key: 'canonical_hreflang',
+      title: 'Fix canonical tag and hreflang consistency in <head>',
+      severity: 'high',
+      owner: 'Engineering / SEO',
+      impact: 8,
+      reach: 8,
+      effort: 2,
+      evidence: `${parts.join('; ')}.`,
+      steps: [
+        ...(canonCheck && !canonCheck.passed ? ['Place exactly one self-referencing absolute <link rel="canonical" href="https://..."> inside <head>.'] : []),
+        ...(hreflang && !hreflang.consistent ? ['Ensure every <link rel="alternate" hreflang="..."> uses valid BCP-47 codes, absolute https:// URLs, includes a self-referencing entry, and declares x-default.'] : []),
+      ],
+      doneWhen: 'Single absolute canonical in <head> and 100% consistent hreflang declarations (or none for single-locale sites).',
+    });
+  }
+
+  // 8. Schema.org & Organization Entity Consistency (logo + sameAs)
+  const schemaCheck = checkById.get('schema_json_ld');
+  const entity = report.entity;
+  const entityIncomplete = entity && entity.hasOrganization && (!entity.orgHasLogo || !entity.orgHasSameAs);
+  if ((schemaCheck && !schemaCheck.passed) || entityIncomplete) {
+    const missingEntity = [];
+    if (entityIncomplete && !entity.orgHasLogo) missingEntity.push('Organization.logo');
+    if (entityIncomplete && !entity.orgHasSameAs) missingEntity.push('Organization.sameAs');
+    addJob({
+      key: 'schema_entity_consistency',
+      title: 'Add valid Schema.org JSON-LD with complete Organization logo & sameAs',
+      severity: schemaCheck && !schemaCheck.passed ? 'high' : 'medium',
+      owner: 'Engineering / SEO',
+      impact: 8,
+      reach: 7,
+      effort: 2,
+      evidence: schemaCheck && !schemaCheck.passed
+        ? `JSON-LD status: ${schemaCheck.value}.`
+        : `Organization JSON-LD is missing ${missingEntity.join(' and ')}.`,
+      steps: [
+        'Embed valid <script type="application/ld+json"> with "@context": "https://schema.org" and an accurate page "@type".',
+        'Include an Organization node with an absolute https:// "logo" URL and verified "sameAs" profile URLs (GitHub, LinkedIn, official social/directory profiles).',
+      ],
+      doneWhen: 'Valid JSON-LD passes parser checks and Organization entity declares both logo and sameAs URLs.',
+    });
+  }
+
+  // 9. Core On-Page Metadata & H1
+  const metaFailures = ['title_length', 'meta_description', 'single_h1']
+    .map((id) => checkById.get(id))
+    .filter((c) => c && !c.passed);
+  if (metaFailures.length > 0) {
+    addJob({
+      key: 'indexing_metadata',
+      title: 'Fix <title>, <meta description>, and single <h1> structure',
+      severity: 'medium',
+      owner: 'SEO / Content',
+      impact: 7,
+      reach: 8,
+      effort: 2,
+      evidence: metaFailures.map((c) => `${c.label}: ${c.value}`).join('; '),
+      steps: metaFailures.map((c) => c.fix),
+      doneWhen: '<title> is 30-60 weighted chars, <meta description> is 70-160 weighted chars, and exactly one descriptive <h1> exists in raw HTML.',
+    });
+  }
+
+  // 10. GEO Answer-First Intro & Semantic Table Structure
+  const geoFailures = ['answer_first_intro', 'semantic_table']
+    .map((id) => checkById.get(id))
+    .filter((c) => c && !c.passed);
+  if (geoFailures.length > 0) {
+    addJob({
+      key: 'geo_answer_structure',
+      title: 'Add Answer-First summary paragraph and extractable semantic HTML table',
+      severity: 'medium',
+      owner: 'SEO / Content',
+      impact: 7,
+      reach: 7,
+      effort: 2,
+      evidence: geoFailures.map((c) => `${c.label}: ${c.value}`).join('; '),
+      steps: geoFailures.map((c) => c.fix),
+      doneWhen: 'A 25-120 word direct-answer <p> sits directly after <h1> and a semantic <table> (with <thead>/<th>) or structured <h2> + list hierarchy is server-rendered.',
+    });
+  }
+
+  // 11. Mobile Viewport
+  const vpCheck = checkById.get('mobile_viewport');
+  if (vpCheck && !vpCheck.passed) {
+    addJob({
+      key: 'mobile_viewport',
+      title: 'Add responsive mobile-first viewport meta tag',
+      severity: 'high',
+      owner: 'Engineering',
+      impact: 8,
+      reach: 9,
+      effort: 1,
+      evidence: `Viewport meta status: ${vpCheck.value}.`,
+      steps: ['Add <meta name="viewport" content="width=device-width, initial-scale=1"> inside <head>.'],
+      doneWhen: '<meta name="viewport" content="width=device-width, initial-scale=1"> is present in raw HTML <head>.',
+    });
+  }
+
+  // 12. Internal/External Citations & Image Alt Coverage
+  const mediaFailures = ['citations_links', 'image_alt_coverage']
+    .map((id) => checkById.get(id))
+    .filter((c) => c && !c.passed);
+  if (mediaFailures.length > 0) {
+    addJob({
+      key: 'links_and_media',
+      title: 'Strengthen internal/external citations and image alt text coverage',
+      severity: 'low',
+      owner: 'SEO / Content',
+      impact: 5,
+      reach: 6,
+      effort: 2,
+      evidence: mediaFailures.map((c) => `${c.label}: ${c.value}`).join('; '),
+      steps: mediaFailures.map((c) => c.fix),
+      doneWhen: 'Page has >= 1 internal link, >= 1 authoritative external citation, and >= 90% (or 100% for <10 images) valid alt attributes.',
+    });
+  }
+
+  rawJobs.sort((a, b) => b.priorityScore - a.priorityScore || b.impact - a.impact);
+  return rawJobs.map((job, idx) => ({
+    id: `J${String(idx + 1).padStart(2, '0')}`,
+    ...job,
+  }));
+}
+
 function normalizeHostSimple(rawUrl) {
   try {
     return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
@@ -533,6 +1035,7 @@ export function evaluateSeoGeoCore({
   xRobotsTag = '',
   rawFetchFailed = false,
   domStats = null,
+  ttfbMs = null,
   auditedAt = new Date().toISOString(),
 } = {}) {
   const rawHtml = String(html || '');
@@ -998,7 +1501,116 @@ export function evaluateSeoGeoCore({
         (domStats.domH1Count > 0 && h1Count === 0)),
   );
 
-  return {
+  // v3.3.0: Separated AI Search vs AI Training bot access, Cloudflare/Edge pitfalls, Parity, Hreflang, Entity, Dual Scores & Jobs
+  const aiBotAccess = evaluateAiBotAccess(robotsTxt, targetPath);
+  const cloudflareEmailObfuscation = detectCloudflareEmailObfuscation(rawHtml);
+  const snippetControls = extractSnippetControls(allMetas, xRobotsTag, rawHtml);
+  const ttfb = evaluateTtfbSignal(ttfbMs);
+  const hreflang = extractHreflangSignals(headHtml, url, canonicalHref);
+  const entity = schema.entity || {
+    hasOrganization: false,
+    orgHasLogo: false,
+    orgHasSameAs: false,
+    orgSameAsCount: 0,
+  };
+
+  const wordParityPct = domWords > 0 ? Math.min(100, Math.round((staticWords / domWords) * 100)) : 100;
+  const parityAvailable = Boolean(!rawFetchFailed && domStats);
+  const h1MissingInRaw = Boolean(parityAvailable && Number(domStats.domH1Count || 0) > 0 && h1Count === 0);
+  const canonicalMissingInRaw = Boolean(parityAvailable && domStats.domCanonical && !canonicalHref);
+  const jsonLdMissingInRaw = Boolean(parityAvailable && Number(domStats.domJsonLdCount || 0) > 0 && schema.validBlocks === 0);
+  const csrStarvation = Boolean(
+    parityAvailable &&
+      (csrRisk || (wordParityPct < 50 && domWords >= 100) || h1MissingInRaw || canonicalMissingInRaw || jsonLdMissingInRaw),
+  );
+  const parity = {
+    available: parityAvailable,
+    rawWords: staticWords,
+    domWords,
+    wordParityPct,
+    h1: {
+      raw: h1Count,
+      dom: domStats && Number.isFinite(Number(domStats.domH1Count)) ? Number(domStats.domH1Count) : h1Count,
+      missingInRaw: h1MissingInRaw,
+    },
+    canonical: {
+      rawPresent: Boolean(canonicalHref),
+      domPresent: domStats && domStats.domCanonical !== undefined ? Boolean(domStats.domCanonical) : Boolean(canonicalHref),
+      missingInRaw: canonicalMissingInRaw,
+    },
+    jsonLd: {
+      rawCount: schema.validBlocks,
+      domCount: domStats && Number.isFinite(Number(domStats.domJsonLdCount)) ? Number(domStats.domJsonLdCount) : schema.validBlocks,
+      missingInRaw: jsonLdMissingInRaw,
+    },
+    csrStarvation,
+  };
+
+  // Independent Score 1: SEO Health (0-100)
+  let seoHealthScore = 0;
+  if (!rawFetchFailed) {
+    const seoAccess = httpPassed ? 15 : 0;
+    const seoIndexable = !robotsFetchUnverified && metaBlocked.length === 0 && aiBotAccess.searchEngines.blocked.length === 0 ? 15 : 0;
+    const seoCanonical = canonicalPassed ? 10 : 0;
+    const seoMeta = (titlePassed ? 6 : 0) + (metaDescPassed ? 6 : 0);
+    const seoStructure = (h1Passed ? 6 : 0) + (viewportPassed ? 6 : 0);
+    const seoLinksAlt = (linksInfo.internalCount >= 1 ? 5 : 0) + (altPassed ? 5 : 0);
+    const seoHreflang = hreflang.consistent ? 6 : 0;
+    const seoSchema = schemaPassed ? 10 : 0;
+    let seoEdge = 10;
+    if (cloudflareEmailObfuscation.detected) seoEdge -= 5;
+    if (ttfb.overAiCliff) seoEdge -= 5;
+    else if (ttfb.status === 'warn') seoEdge -= 2;
+    seoHealthScore = Math.max(
+      0,
+      Math.min(100, seoAccess + seoIndexable + seoCanonical + seoMeta + seoStructure + seoLinksAlt + seoHreflang + seoSchema + Math.max(0, seoEdge)),
+    );
+  }
+
+  // Independent Score 2: AI Visibility Readiness (0-100)
+  let aiVisibilityScore = 0;
+  if (!rawFetchFailed) {
+    const aiBotPoints =
+      metaBlocked.length > 0 || robotsFetchUnverified
+        ? 0
+        : Math.round((aiBotAccess.aiSearch.allowed.length / AI_SEARCH_BOTS.length) * 25);
+
+    let aiParityPoints = 0;
+    if (wordsPassed && !csrStarvation) aiParityPoints = 20;
+    else if (staticWords >= 150 && !csrStarvation) aiParityPoints = 10;
+    else if (!csrStarvation && staticWords >= 50) aiParityPoints = 5;
+
+    let aiSnippetPoints = 15;
+    if (snippetControls.hasNosnippet || snippetControls.hasMaxSnippetZero) {
+      aiSnippetPoints = 0;
+    } else {
+      if (snippetControls.hasNoarchive) aiSnippetPoints -= 5;
+      if (snippetControls.dataNosnippetCount > 0) aiSnippetPoints -= 3;
+      if (cloudflareEmailObfuscation.detected) aiSnippetPoints -= 4;
+      aiSnippetPoints = Math.max(0, aiSnippetPoints);
+    }
+
+    const aiExtractPoints = (introPassed ? 9 : 0) + (tablePassed ? 9 : 0);
+
+    let aiEntityPoints = schemaPassed ? 6 : 0;
+    if (entity.hasOrganization) {
+      aiEntityPoints += (entity.orgHasLogo ? 3 : 0) + (entity.orgHasSameAs ? 3 : 0);
+    } else if (schemaPassed) {
+      aiEntityPoints += 3;
+    }
+
+    const aiTtfbPoints = !ttfb.measured || ttfb.status === 'fast' ? 10 : (ttfb.status === 'warn' ? 6 : 0);
+
+    aiVisibilityScore = Math.max(
+      0,
+      Math.min(100, aiBotPoints + aiParityPoints + aiSnippetPoints + aiExtractPoints + aiEntityPoints + aiTtfbPoints),
+    );
+  }
+
+  const seoHealthGrade = scoreToGrade(seoHealthScore);
+  const aiVisibilityGrade = scoreToGrade(aiVisibilityScore);
+
+  const report = {
     target: url || '(inline-html)',
     displayTarget: sanitizeUrlForDisplay(url || '(inline-html)'),
     auditedAt: stripXmlIllegalChars(auditedAt),
@@ -1007,6 +1619,16 @@ export function evaluateSeoGeoCore({
     score,
     maxScore: 100,
     grade,
+    seoHealthScore,
+    seoHealthGrade,
+    aiVisibilityScore,
+    aiVisibilityGrade,
+    dualScores: {
+      seoHealth: seoHealthScore,
+      seoHealthGrade,
+      aiVisibility: aiVisibilityScore,
+      aiVisibilityGrade,
+    },
     passedCount,
     failedCount,
     totalChecks: checks.length,
@@ -1016,6 +1638,15 @@ export function evaluateSeoGeoCore({
     staticWords,
     domWords,
     csrRisk,
+    aiBotAccess,
+    edgeSignals: {
+      cloudflareEmailObfuscation,
+      ttfb,
+      snippetControls,
+    },
+    parity,
+    hreflang,
+    entity,
     metadata: {
       title: titleText,
       h1: primaryH1,
@@ -1027,4 +1658,7 @@ export function evaluateSeoGeoCore({
     },
     checks,
   };
+
+  report.jobs = buildPrioritizedJobs(report);
+  return report;
 }

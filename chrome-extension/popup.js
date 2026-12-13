@@ -16,6 +16,7 @@ import {
   buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
+  buildJobsFixPrompt,
 } from './seo-geo-fixes.js';
 import {
   aggregateSiteAudit,
@@ -33,6 +34,7 @@ export {
   buildAiGrowthPlanMarkdown,
   buildCheckFixSnippet,
   buildFixPackMarkdown,
+  buildJobsFixPrompt,
   countWords,
   evaluateRobotsTxtForBots as evaluateRobotsTxt,
   sanitizeUrlForDisplay,
@@ -52,6 +54,7 @@ export function auditPageSnapshot(snapshot) {
     xRobotsTag: snapshot?.xRobotsTag || '',
     rawFetchFailed: Boolean(snapshot?.rawFetchFailed),
     domStats: snapshot?.domStats || null,
+    ttfbMs: snapshot?.ttfbMs ?? null,
   });
 }
 
@@ -120,13 +123,26 @@ export async function collectInPageSnapshot() {
     return new TextDecoder('utf-8').decode(merged);
   };
 
+  const canonicalEl = document.querySelector('head link[rel~="canonical"]');
   const domStats = {
     domTitle: document.title || '',
     domH1Count: document.querySelectorAll('h1').length,
     domWords: countDomWords(document.body ? document.body.innerText : ''),
     domTableCount: document.querySelectorAll('table').length,
     domJsonLdCount: document.querySelectorAll('script[type="application/ld+json"]').length,
+    domCanonical: canonicalEl ? String(canonicalEl.getAttribute('href') || '').trim() : '',
   };
+
+  let ttfbMs = null;
+  try {
+    const navEntries = performance.getEntriesByType('navigation');
+    const nav = navEntries && navEntries[0];
+    if (nav && Number.isFinite(nav.responseStart) && Number.isFinite(nav.requestStart) && nav.responseStart >= nav.requestStart) {
+      ttfbMs = Math.round(nav.responseStart - nav.requestStart);
+    }
+  } catch {
+    ttfbMs = null;
+  }
 
   let rawHtml = '';
   let status = 0;
@@ -210,6 +226,7 @@ export async function collectInPageSnapshot() {
     rawFetchFailed,
     usedSessionAuthFallback,
     domStats,
+    ttfbMs,
   };
 }
 
@@ -371,7 +388,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v3.2 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v3.3 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -379,7 +396,12 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
 function initPopupUi() {
   const targetUrlEl = document.getElementById('target-url');
   const summaryLineEl = document.getElementById('summary-line');
+  const dualScoresRowEl = document.getElementById('dual-scores-row');
+  const seoHealthPillEl = document.getElementById('seo-health-pill');
+  const aiVisibilityPillEl = document.getElementById('ai-visibility-pill');
+  const ttfbPillEl = document.getElementById('ttfb-pill');
   const hydrationBadgeEl = document.getElementById('hydration-badge');
+  const edgeBadgeEl = document.getElementById('edge-badge');
   const deltaBadgeEl = document.getElementById('delta-badge');
   const scoreBoxEl = document.getElementById('score-box');
   const scoreValueEl = document.getElementById('score-value');
@@ -390,10 +412,12 @@ function initPopupUi() {
   const langToggleBtn = document.getElementById('lang-toggle-btn');
   const siteLimitSelect = document.getElementById('site-limit-select');
   const scanSiteBtn = document.getElementById('scan-site-btn');
+  const jobsPanelEl = document.getElementById('jobs-panel');
   const sitePanelEl = document.getElementById('site-panel');
   const checksListEl = document.getElementById('checks-list');
   const downloadBtn = document.getElementById('download-png-btn');
   const copyAiPromptBtn = document.getElementById('copy-ai-prompt-btn');
+  const downloadFixPromptBtn = document.getElementById('download-fix-prompt-btn');
   const downloadGrowthBtn = document.getElementById('download-growth-btn');
   const downloadFixPackBtn = document.getElementById('download-fixpack-btn');
   const rerunBtn = document.getElementById('rerun-btn');
@@ -421,6 +445,7 @@ function initPopupUi() {
       scanningSite: 'Scanning...',
       rerun: 'Re-scan',
       copyPrompt: '✨ Copy AI Fix Prompt',
+      downloadFixPrompt: '📥 Download fix-prompt.txt',
       growthPlan: '🚀 30d AI Growth Plan',
       fixPack: 'Fix Pack (.md)',
       cardPng: 'Card (PNG)',
@@ -436,6 +461,7 @@ function initPopupUi() {
       scanningSite: '扫描中...',
       rerun: '重新体检',
       copyPrompt: '✨ 复制 AI 修复提示词',
+      downloadFixPrompt: '📥 下载 fix-prompt.txt',
       growthPlan: '🚀 30天AI增长方案',
       fixPack: '修复包 (.md)',
       cardPng: '体检卡 (PNG)',
@@ -453,6 +479,7 @@ function initPopupUi() {
     if (scanSiteBtn) scanSiteBtn.textContent = t.scanSite;
     if (rerunBtn) rerunBtn.textContent = t.rerun;
     if (copyAiPromptBtn) copyAiPromptBtn.textContent = t.copyPrompt;
+    if (downloadFixPromptBtn) downloadFixPromptBtn.textContent = t.downloadFixPrompt;
     if (downloadGrowthBtn) downloadGrowthBtn.textContent = t.growthPlan;
     if (downloadFixPackBtn) downloadFixPackBtn.textContent = t.fixPack;
     if (downloadBtn) downloadBtn.textContent = t.cardPng;
@@ -490,6 +517,29 @@ function initPopupUi() {
       report.score >= 80 ? 'score-green' : (report.score >= 55 ? 'score-amber' : 'score-red')
     }`;
 
+    const pillClass = (val) => (val >= 80 ? 'dual-pill dual-pill-green' : (val >= 55 ? 'dual-pill dual-pill-amber' : 'dual-pill dual-pill-red'));
+    if (dualScoresRowEl && seoHealthPillEl && aiVisibilityPillEl) {
+      dualScoresRowEl.classList.remove('hidden');
+      const seoSc = Number.isFinite(report.seoHealthScore) ? report.seoHealthScore : report.score;
+      const aiSc = Number.isFinite(report.aiVisibilityScore) ? report.aiVisibilityScore : report.score;
+      seoHealthPillEl.textContent = `SEO ${seoSc}/100`;
+      seoHealthPillEl.className = pillClass(seoSc);
+      aiVisibilityPillEl.textContent = `AI ${aiSc}/100`;
+      aiVisibilityPillEl.className = pillClass(aiSc);
+      if (ttfbPillEl) {
+        const ttfb = report.edgeSignals?.ttfb;
+        if (ttfb && ttfb.measured) {
+          ttfbPillEl.classList.remove('hidden');
+          ttfbPillEl.textContent = `TTFB ${ttfb.ms}ms`;
+          ttfbPillEl.className = ttfb.overAiCliff
+            ? 'dual-pill dual-pill-red'
+            : (ttfb.status === 'warn' ? 'dual-pill dual-pill-amber' : 'dual-pill dual-pill-green');
+        } else {
+          ttfbPillEl.classList.add('hidden');
+        }
+      }
+    }
+
     hydrationBadgeEl.classList.remove('hidden', 'hydration-ok', 'hydration-warn');
     if (report.rawFetchFailed) {
       hydrationBadgeEl.classList.add('hydration-warn');
@@ -497,12 +547,61 @@ function initPopupUi() {
     } else if (usedSessionAuthFallback) {
       hydrationBadgeEl.classList.add('hydration-warn');
       hydrationBadgeEl.textContent = 'Auth-gated page (public crawlers see 401/403; audited with session cookies)';
-    } else if (report.csrRisk) {
+    } else if (report.parity?.csrStarvation || report.csrRisk) {
       hydrationBadgeEl.classList.add('hydration-warn');
-      hydrationBadgeEl.textContent = `JS-Only Content Risk: ${report.domWords} DOM words vs ${report.staticWords} raw static words`;
+      const pct = report.parity ? ` (${report.parity.wordParityPct}% parity)` : '';
+      hydrationBadgeEl.textContent = `CSR Parity Risk: ${report.staticWords} raw vs ${report.domWords} DOM words${pct}`;
     } else {
       hydrationBadgeEl.classList.add('hydration-ok');
-      hydrationBadgeEl.textContent = `Static HTML Verified: ${report.staticWords} raw words / ${report.domWords} DOM words`;
+      const pct = report.parity ? ` · ${report.parity.wordParityPct}% parity` : '';
+      hydrationBadgeEl.textContent = `Raw vs DOM Verified: ${report.staticWords}/${report.domWords} words${pct}`;
+    }
+
+    if (edgeBadgeEl) {
+      const edgeAlerts = [];
+      if (report.edgeSignals?.cloudflareEmailObfuscation?.detected) {
+        edgeAlerts.push(uiLang === 'zh' ? 'Cloudflare 邮箱混淆 (/cdn-cgi/)' : 'CF Email Obfuscation (/cdn-cgi/)');
+      }
+      if (report.edgeSignals?.ttfb?.overAiCliff) {
+        edgeAlerts.push(`TTFB ${report.edgeSignals.ttfb.ms}ms >= 1800ms AI Cliff`);
+      }
+      if (report.edgeSignals?.snippetControls?.hasNosnippet || report.edgeSignals?.snippetControls?.hasMaxSnippetZero) {
+        edgeAlerts.push('nosnippet active');
+      }
+      if (edgeAlerts.length > 0) {
+        edgeBadgeEl.classList.remove('hidden');
+        edgeBadgeEl.textContent = `Edge/AI Alert: ${edgeAlerts.join(' | ')}`;
+      } else {
+        edgeBadgeEl.classList.add('hidden');
+      }
+    }
+
+    if (jobsPanelEl) {
+      const jobs = Array.isArray(report.jobs) ? report.jobs : [];
+      if (jobs.length > 0) {
+        jobsPanelEl.classList.remove('hidden');
+        jobsPanelEl.textContent = '';
+        const jHead = document.createElement('div');
+        jHead.className = 'jobs-panel-head';
+        jHead.textContent = uiLang === 'zh'
+          ? `🎯 优先级修复任务 (${jobs.length} 项 · 按业务影响排序)`
+          : `🎯 Prioritized Impact Jobs (${jobs.length} · ranked by impact)`;
+        jobsPanelEl.appendChild(jHead);
+        for (const j of jobs.slice(0, 3)) {
+          const item = document.createElement('div');
+          item.className = 'job-item';
+          const pill = document.createElement('span');
+          pill.className = `job-id-pill ${j.severity === 'critical' ? 'job-sev-critical' : (j.severity === 'high' ? 'job-sev-high' : '')}`;
+          pill.textContent = j.id;
+          const title = document.createElement('span');
+          title.textContent = j.title;
+          item.appendChild(pill);
+          item.appendChild(title);
+          jobsPanelEl.appendChild(item);
+        }
+      } else {
+        jobsPanelEl.classList.add('hidden');
+      }
     }
 
     if (deltaBadgeEl && report.target && /^https?:\/\//i.test(report.target)) {
@@ -636,6 +735,9 @@ function initPopupUi() {
 
   function renderError(message) {
     if (contextBarEl) contextBarEl.classList.add('hidden');
+    if (dualScoresRowEl) dualScoresRowEl.classList.add('hidden');
+    if (edgeBadgeEl) edgeBadgeEl.classList.add('hidden');
+    if (jobsPanelEl) jobsPanelEl.classList.add('hidden');
     toolbarEl.classList.add('hidden');
     hydrationBadgeEl.classList.add('hidden');
     scoreBoxEl.className = 'score-box score-neutral';
@@ -724,9 +826,29 @@ function initPopupUi() {
   copyAiPromptBtn.addEventListener('click', () => {
     if (!latestReport) return;
     const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
-    const promptText = buildAiFixPrompt(latestReport, { lang: uiLang, businessGoal: goal });
+    const promptText = buildJobsFixPrompt(latestReport, { lang: uiLang, businessGoal: goal });
     copyTextWithFeedback(promptText, copyAiPromptBtn, UI_STRINGS[uiLang].copyPrompt);
   });
+
+  if (downloadFixPromptBtn) {
+    downloadFixPromptBtn.addEventListener('click', () => {
+      if (!latestReport) return;
+      const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+      const txt = buildJobsFixPrompt(latestReport, { lang: uiLang, businessGoal: goal });
+      const host = normalizeHost(latestReport.target) || 'page';
+      const safeHost = host.replace(/[^a-z0-9.-]/gi, '-');
+      const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `fix-prompt-${safeHost}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      copyTextWithFeedback(txt, downloadFixPromptBtn, UI_STRINGS[uiLang].downloadFixPrompt);
+    });
+  }
 
   downloadGrowthBtn.addEventListener('click', () => {
     if (!latestReport) return;
@@ -941,6 +1063,28 @@ function initPopupUi() {
       actions.appendChild(copySitePlanBtn);
       actions.appendChild(dlHtmlBtn);
       sitePanelEl.appendChild(actions);
+
+      const siteFixPromptBtn = document.createElement('button');
+      siteFixPromptBtn.type = 'button';
+      siteFixPromptBtn.className = 'primary-btn prompt-dl-btn';
+      const siteFixLabel = uiLang === 'zh' ? '📥 下载整站 fix-prompt.txt' : '📥 Download fix-prompt.txt';
+      siteFixPromptBtn.textContent = siteFixLabel;
+      siteFixPromptBtn.addEventListener('click', () => {
+        const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
+        const txt = buildJobsFixPrompt(summary, { lang: uiLang, businessGoal: goal });
+        const safeHost = summary.host.replace(/[^a-z0-9.-]/gi, '-');
+        const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `fix-prompt-${safeHost}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        copyTextWithFeedback(txt, siteFixPromptBtn, siteFixLabel);
+      });
+      sitePanelEl.appendChild(siteFixPromptBtn);
 
       const llmsBtn = document.createElement('button');
       llmsBtn.type = 'button';

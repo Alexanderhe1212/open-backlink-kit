@@ -1,9 +1,9 @@
 /**
- * Shared SEO & GEO Actionable Fix + Official Google/Bing 30-Day AI Growth Plan Generator (v2.4.0)
+ * Shared SEO & GEO Actionable Fix + Official Google/Bing 30-Day AI Growth Plan Generator (v3.3.0)
  * Generates ready-to-paste HTML / JSON-LD / robots.txt snippets,
- * a 1-click AI Auto-Fix Prompt, a downloadable Fix Pack (.md),
- * and a 30-Day SEO/GEO Traffic Growth Blueprint aligned with Google Search Essentials
- * and Microsoft Bing/Copilot Webmaster Guidelines.
+ * a 1-click AI Auto-Fix Prompt, a prioritized J01..Jn fix-prompt.txt export,
+ * a downloadable Fix Pack (.md), and a 30-Day SEO/GEO Traffic Growth Blueprint
+ * aligned with Google Search Essentials and Microsoft Bing/Copilot Webmaster Guidelines.
  * Zero dependencies; runs identically in Chrome Extension MV3 and Node.js.
  */
 import {
@@ -219,6 +219,112 @@ export function buildAiFixPrompt(report, opts = {}) {
   return lines.join('\n');
 }
 
+/**
+ * Dedicated v3.3.0 AI Fix Prompt generator (`fix-prompt-<domain>.txt`) for
+ * Claude Code / Cursor / Codex / Antigravity. Accepts either a single-page
+ * audit report or a whole-site audit summary containing prioritized J01..Jn jobs.
+ */
+export function buildJobsFixPrompt(reportOrSite, opts = {}) {
+  const isSite = Boolean(reportOrSite && Array.isArray(reportOrSite.pages) && reportOrSite.host);
+  const lang = opts.lang === 'zh' ? 'zh' : 'en';
+  const goal = (opts.businessGoal || '').trim();
+  const target = isSite
+    ? (reportOrSite.origin || `https://${reportOrSite.host}`)
+    : cleanTargetUrl(reportOrSite?.displayTarget || reportOrSite?.target || '');
+  const jobs = Array.isArray(reportOrSite?.jobs) ? reportOrSite.jobs : [];
+  const seoScore = isSite
+    ? (reportOrSite.avgSeoHealthScore ?? reportOrSite.overallScore ?? 0)
+    : (reportOrSite?.seoHealthScore ?? reportOrSite?.score ?? 0);
+  const aiScore = isSite
+    ? (reportOrSite.avgAiVisibilityScore ?? reportOrSite.overallScore ?? 0)
+    : (reportOrSite?.aiVisibilityScore ?? reportOrSite?.score ?? 0);
+  const overallScore = isSite ? (reportOrSite.overallScore ?? 0) : (reportOrSite?.score ?? 0);
+
+  if (lang === 'zh') {
+    const lines = [
+      `# SEO & GEO 优先级修复任务提示词 (fix-prompt.txt)`,
+      `请作为资深技术 SEO、前端性能与 GEO (AI 搜索可见性) 工程师，按下方优先级顺序 (J01 -> J${String(Math.max(1, jobs.length)).padStart(2, '0')}) 逐项修复目标${isSite ? '整站' : '页面'}问题：`,
+      ``,
+      `- 目标: ${target}`,
+      `- SEO Health 得分: ${seoScore}/100`,
+      `- AI Visibility 得分: ${aiScore}/100`,
+      `- 综合得分: ${overallScore}/100${isSite ? ` (扫描 ${reportOrSite.pagesCrawled} 页)` : ''}`,
+      ...(goal ? [`- 业务背景: ${goal}`] : []),
+      ``,
+    ];
+
+    if (jobs.length === 0) {
+      lines.push('当前未检出需要修复的优先级任务 (J01..Jn 为空)。请保持静态 HTML 输出与定期复测。');
+      return lines.join('\n');
+    }
+
+    lines.push(`## 优先级任务清单 (共 ${jobs.length} 项，按 (Impact * Reach) / Effort 排序)`);
+    lines.push('');
+    for (const job of jobs) {
+      lines.push(`### ${job.id} [${String(job.severity || 'medium').toUpperCase()}] ${job.title}`);
+      lines.push(`- 负责角色: ${job.owner || 'Engineering / SEO'} | 优先级分: ${job.priorityScore ?? '-'}`);
+      lines.push(`- 实测证据: ${job.evidence}`);
+      if (Array.isArray(job.affectedUrls) && job.affectedUrls.length > 0) {
+        lines.push(`- 涉及 URL: ${job.affectedUrls.slice(0, 5).join(', ')}`);
+      }
+      lines.push(`- 执行步骤:`);
+      (job.steps || []).forEach((s, idx) => {
+        lines.push(`  ${idx + 1}. ${s}`);
+      });
+      lines.push(`- 验收标准 (Done When): ${job.doneWhen}`);
+      lines.push('');
+    }
+
+    lines.push('## 执行护栏');
+    lines.push('- 仅使用可验证事实，绝不编造数据、客户评价、认证或价格。');
+    lines.push('- 所有关键标题、正文、规范链接与 JSON-LD 必须直接输出在服务端/静态 HTML 中。');
+    lines.push('- 逐项给出精确代码改动，并在完成后重新运行 open-backlink-kit 核验。');
+    return lines.join('\n');
+  }
+
+  const lines = [
+    `# SEO & GEO Prioritized AI Fix Prompt (fix-prompt.txt)`,
+    `Act as a senior technical SEO, web performance, and GEO (AI Search Visibility) engineer.`,
+    `Execute the prioritized Jobs below in strict order (J01..J${String(Math.max(1, jobs.length)).padStart(2, '0')}) for ${target}:`,
+    ``,
+    `- Target: ${target}`,
+    `- SEO Health Score: ${seoScore}/100`,
+    `- AI Visibility Readiness Score: ${aiScore}/100`,
+    `- Overall Score: ${overallScore}/100${isSite ? ` (${reportOrSite.pagesCrawled} pages scanned)` : ''}`,
+    ...(goal ? [`- Business Context: ${goal}`] : []),
+    ``,
+  ];
+
+  if (jobs.length === 0) {
+    lines.push('No blocking or prioritized jobs detected (0 open jobs). Keep static HTML rendering intact and re-audit after major releases.');
+    return lines.join('\n');
+  }
+
+  lines.push(`## Prioritized Jobs (${jobs.length} total, ranked by (impact * reach) / effort)`);
+  lines.push('');
+  for (const job of jobs) {
+    lines.push(`### ${job.id} [${String(job.severity || 'medium').toUpperCase()}] ${job.title}`);
+    lines.push(`- Owner: ${job.owner || 'Engineering / SEO'} | Priority Score: ${job.priorityScore ?? '-'}`);
+    lines.push(`- Evidence: ${job.evidence}`);
+    if (Array.isArray(job.affectedUrls) && job.affectedUrls.length > 0) {
+      lines.push(`- Affected URLs: ${job.affectedUrls.slice(0, 5).join(', ')}`);
+    }
+    lines.push(`- Fix Steps:`);
+    (job.steps || []).forEach((s, idx) => {
+      lines.push(`  ${idx + 1}. ${s}`);
+    });
+    lines.push(`- Done When: ${job.doneWhen}`);
+    lines.push('');
+  }
+
+  lines.push('## Execution Guardrails');
+  lines.push('- Never fabricate statistics, reviews, certifications, or pricing; use verified facts only.');
+  lines.push('- Ship all fixed headings, copy, canonical/hreflang links, and JSON-LD in raw server-rendered HTML (no JS-only hydration).');
+  lines.push('- Separate AI search bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot) from AI training bots (GPTBot, ClaudeBot, Google-Extended) in robots.txt.');
+  lines.push('- Output exact file edits and re-verify with open-backlink-kit after applying changes.');
+  return lines.join('\n');
+}
+
 export function buildFixPackMarkdown(report) {
   const pageUrl = cleanTargetUrl(report.displayTarget || report.target || '');
   const failed = (report.checks || []).filter((c) => !c.passed);
@@ -227,7 +333,7 @@ export function buildFixPackMarkdown(report) {
     ``,
     `- **Score**: ${report.score}/100 (Grade ${report.grade}) · **Passed**: ${report.passedCount}/${report.totalChecks}`,
     `- **Generated**: ${report.auditedAt || new Date().toISOString()}`,
-    `- **Toolkit**: open-backlink-kit v3.0 (Standards ${report.standardsVersion || OFFICIAL_STANDARDS_VERSION} | GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
+    `- **Toolkit**: open-backlink-kit v3.3 (Standards ${report.standardsVersion || OFFICIAL_STANDARDS_VERSION} | GitHub: https://github.com/Alexanderhe1212/open-backlink-kit | Free tools: https://buyernova.com/tools)`,
     ``,
     `---`,
     ``,

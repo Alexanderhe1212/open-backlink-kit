@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateSeoGeoCore } from '../chrome-extension/seo-geo-core.js';
+import { buildJobsFixPrompt } from '../chrome-extension/seo-geo-fixes.js';
 import {
   aggregateSiteAudit,
   buildLlmsTxt,
@@ -41,15 +42,17 @@ function assertWithinWorkspaceIfRequired(resolvedPath, allowedRootDir, label) {
 async function fetchCapped(url, { timeoutMs = 8000, maxBytes = 2 * 1024 * 1024, fetchImpl = globalThis.fetch } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const startedAt = performance.now();
   try {
     const res = await fetchImpl(url, {
       redirect: 'follow',
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit-SiteAuditor/3.0; +https://buyernova.com/tools)',
+        'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit-SiteAuditor/3.3; +https://buyernova.com/tools)',
         Accept: 'text/html,application/xhtml+xml,application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8',
       },
     });
+    const ttfbMs = Math.max(0, Math.round(performance.now() - startedAt));
     const text = (await res.text()).slice(0, maxBytes);
     return {
       ok: true,
@@ -57,10 +60,11 @@ async function fetchCapped(url, { timeoutMs = 8000, maxBytes = 2 * 1024 * 1024, 
       finalUrl: res.url || url,
       contentType: res.headers?.get?.('content-type') || '',
       xRobotsTag: res.headers?.get?.('x-robots-tag') || '',
+      ttfbMs,
       text,
     };
   } catch (err) {
-    return { ok: false, status: 0, finalUrl: url, contentType: '', xRobotsTag: '', text: '', error: err.message };
+    return { ok: false, status: 0, finalUrl: url, contentType: '', xRobotsTag: '', ttfbMs: null, text: '', error: err.message };
   } finally {
     clearTimeout(timer);
   }
@@ -141,6 +145,7 @@ export async function auditFullSite(targetUrl, opts = {}) {
       robotsTxt,
       robotsTxtStatus,
       xRobotsTag: res.xRobotsTag,
+      ttfbMs: res.ttfbMs,
     });
   });
 
@@ -211,6 +216,23 @@ export function writeLlmsTxt(summary, outputPath, opts = {}) {
     assertWithinWorkspaceIfRequired(resolved, opts.allowedRootDir, 'llms.txt output');
   }
   const txt = buildLlmsTxt(summary, opts);
+  fs.writeFileSync(resolved, txt, 'utf8');
+  return resolved;
+}
+
+export function writeSiteFixPromptTxt(summary, outputPath, opts = {}) {
+  const resolved = path.resolve(String(outputPath || '').trim());
+  if (!resolved.toLowerCase().endsWith('.txt')) {
+    throw new Error('Fix prompt output path must end with .txt');
+  }
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (opts.allowedRootDir) {
+    assertWithinWorkspaceIfRequired(resolved, opts.allowedRootDir, 'Site fix prompt output');
+  }
+  const txt = buildJobsFixPrompt(summary, {
+    lang: opts.lang,
+    businessGoal: opts.businessGoal,
+  });
   fs.writeFileSync(resolved, txt, 'utf8');
   return resolved;
 }

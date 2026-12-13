@@ -15,18 +15,19 @@ Audit any live webpage for search engine and AI search readiness in one click.
 
 Most browser extensions only inspect the rendered DOM after JavaScript runs. SEO & GEO Auditor compares the raw server HTML response against the live rendered DOM so you can spot client-side rendering gaps immediately.
 
-What this extension checks locally (12 signals):
-- Server HTTP response status and static word count without JavaScript
-- Title tag length, single main heading, meta description, and canonical URL
-- Structured HTML comparison tables and valid Schema.org JSON-LD markup
-- Internal and external citation links plus image alt attribute coverage
-- Search and AI crawler access rules in robots.txt and meta robots tags
-- Concise answer-first summary paragraph directly below the main heading
+What this extension checks locally (v3.3.0):
+- Dual Independent Scores: SEO Health (0-100) and AI Visibility Readiness (0-100)
+- Raw HTML vs Rendered DOM parity check (word parity %, H1, canonical, and JSON-LD presence)
+- Cloudflare & CDN edge pitfall detection (/cdn-cgi/l/email-protection obfuscation and real TTFB >= 1,800 ms AI retrieval cliff)
+- Separated AI Search bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot) vs AI Training bots (GPTBot, ClaudeBot, Google-Extended), plus nosnippet, data-nosnippet, and noarchive checks
+- Title tag length, single main heading, meta description, canonical URL, hreflang consistency, and Organization JSON-LD logo & sameAs entity completeness
+- Structured HTML comparison tables, internal/external citations, image alt coverage, mobile viewport, and concise answer-first summary paragraph directly below the main heading
 
 Fix issues directly inside the popup:
+- Prioritized Business-Impact Jobs (J01, J02, J03...): root-cause grouped tasks ranked by impact, reach, and effort with exact evidence, steps, and verification criteria.
+- One-Click AI Fix Prompt Export: copy or download fix-prompt-<domain>.txt ready to paste into Claude Code, Cursor, Codex, or Antigravity.
 - Inline Fix Code Drawer: expand ready-to-paste HTML, JSON-LD, table, or robots.txt snippets tailored to the active page.
-- AI Fix Prompt & 30-Day Growth Plan: copy a structured engineering prompt or download a 30-day optimization checklist in English or Chinese.
-- Local Exports: save a visual PNG scorecard or a Markdown fix pack directly to your computer.
+- Whole-Site 5-Dimension Scan & Exports: scan up to 100 pages locally, generate /llms.txt, save a 30-day AI growth plan, visual PNG scorecard, or interactive HTML dashboard.
 
 Privacy and open source:
 - Runs 100% locally in your browser with zero account required and zero remote telemetry.
