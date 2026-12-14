@@ -1,7 +1,8 @@
 {
   "name": "open-backlink-kit",
+  "mcpName": "io.github.Alexanderhe1212/open-backlink-kit",
   "version": "3.3.0",
-  "description": "Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit: 12-point zero-JS page auditor, shareable Red/Green SVG scorecard, 90-day Transition Rank lock, local stdio MCP server, AI Agent Skill, and Chrome Extension.",
+  "description": "Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit: 13-point zero-JS page & whole-site auditor, dual SEO/AI scores, AI fix pack, 90-day Transition Rank lock, local stdio MCP server, AI Agent Skill, and Chrome/Edge Extension.",
   "type": "module",
   "license": "MIT",
   "engines": {

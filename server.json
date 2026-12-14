@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Alexanderhe1212/open-backlink-kit",
   "title": "SEO & GEO Auditor (Open Backlink Kit)",
-  "description": "Zero-dependency 13-point Google & Microsoft SEO/GEO page & whole-site auditor, copy-paste fix pack, 30-day AI growth plan, /llms.txt generator, 90-day page lock, and white-hat backlink discovery MCP server.",
+  "description": "Zero-dependency 13-point SEO/GEO page & site auditor, AI fix pack, and white-hat backlink MCP.",
   "version": "3.3.0",
   "websiteUrl": "https://buyernova.com/tools",
   "repository": {
@@ -12,8 +12,10 @@
   "packages": [
     {
       "registryType": "npm",
-      "identifier": "github:Alexanderhe1212/open-backlink-kit",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "open-backlink-kit",
       "version": "3.3.0",
+      "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
       }
