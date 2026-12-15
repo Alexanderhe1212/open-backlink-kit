@@ -198,9 +198,21 @@ npm test
 
 ---
 
+## From Free SEO/GEO Audits to Local-First B2B Buyer Research (Free-to-Pro Bridge)
+
+`open-backlink-kit` is 100% free and MIT-licensed forever. When your website and domain authentication pass these checks and you are ready to research overseas B2B buyers and manage export outreach privately on your own machine, try [**BuyerNova Desktop**](https://buyernova.com/download):
+
+- **Local-First B2B Buyer Research & Export CRM** for macOS and Windows (3 free sandbox searches, no credit card required).
+- **100% Local SQLite Storage** with `0` cloud lead lock-in and anytime CSV/Excel export.
+- **Built-in Sender Protection**: local pre-send MX/SMTP verification, conservative `30/day (+10/week)` corporate SMTP ramp-up, and `5%` hard-bounce auto-pause.
+
+-> [**Download BuyerNova Desktop**](https://buyernova.com/download) | [**Explore Free Deliverability Tools**](https://buyernova.com/tools)
+
+---
+
 ## Maintained By
 
-Built and maintained by [**BuyerNova**](https://buyernova.com), Local-First B2B Buyer Research & Export Workflow Software.
+Built and maintained by [**BuyerNova**](https://buyernova.com), Local-First B2B Buyer Research & Export CRM Software.
 
 Free, zero-login domain and deliverability diagnostics at [**buyernova.com/tools**](https://buyernova.com/tools):
 - [Domain Email Health & SPF/DKIM/DMARC Checker](https://buyernova.com/tools/domain-health-checker)
