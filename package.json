@@ -9,13 +9,13 @@
     "node": ">=18.13.0"
   },
   "bin": {
-    "open-backlink-kit": "./bin/backlinks.mjs",
-    "backlinks": "./bin/backlinks.mjs",
-    "syndicate": "./bin/syndicate.mjs",
-    "audit-url": "./bin/audit-url.mjs",
-    "audit-site": "./bin/audit-site.mjs",
-    "decide-lock": "./bin/decide-lock.mjs",
-    "open-seo-mcp": "./bin/open-seo-mcp"
+    "open-backlink-kit": "bin/backlinks.mjs",
+    "backlinks": "bin/backlinks.mjs",
+    "syndicate": "bin/syndicate.mjs",
+    "audit-url": "bin/audit-url.mjs",
+    "audit-site": "bin/audit-site.mjs",
+    "decide-lock": "bin/decide-lock.mjs",
+    "open-seo-mcp": "bin/open-seo-mcp"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
@@ -41,7 +41,7 @@
   "homepage": "https://buyernova.com/tools",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Alexanderhe1212/open-backlink-kit.git"
+    "url": "git+https://github.com/Alexanderhe1212/open-backlink-kit.git"
   },
   "author": "BuyerNova <support@buyernova.com>"
 }
