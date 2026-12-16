@@ -4,6 +4,7 @@
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success.svg)](package.json)
 [![MCP Ready](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-8A2BE2.svg)](src/mcp-server.mjs)
+[![Glama MCP Server](https://img.shields.io/badge/Glama-MCP%20Server%20Listing-4F46E5.svg)](https://glama.ai/mcp/servers/Alexanderhe1212/open-backlink-kit)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install_Free-10B981?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo)
 [![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge_Add--ons-Install_Free-0078D7?logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/oieodonoblikabakfalmghlnjcinohnn)
 
@@ -30,6 +31,7 @@ Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude 
    - **3,500+ White-Hat Backlink Targets + Live Verification + Official-API Syndication**: Multi-brand discovery, anchor-spam guardrails, GitHub PR status sync, live HTML link verification, and official REST syndication (DEV.to, LinkedIn, Bluesky).
 2. **Zero-Config Local `MCP Server` (`bin/open-seo-mcp`)**:
    - Pure Node.js JSON-RPC 2.0 over `stdio` exposing `audit_seo_geo_url`, `generate_seo_geo_fix_pack`, `generate_seo_geo_growth_plan`, `audit_full_site`, `sync_official_seo_standards`, `find_whitehat_backlinks`, and `check_90d_page_lock` directly inside Claude Code, Cursor, Antigravity, and Codex.
+   - **Try on [Glama MCP Server Directory](https://glama.ai/mcp/servers/Alexanderhe1212/open-backlink-kit)**: Browse all 7 MCP tools, inspect the server's quality score, and test it online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing locally.
 3. **AI Agent `SKILL.md` (`SKILL.md`)**:
    - Drop-in operational guardrails so autonomous coding agents audit static HTML, respect 90-day page locks, and execute white-hat link building safely.
 4. **Browser Extension ([Chrome Web Store](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo) | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/oieodonoblikabakfalmghlnjcinohnn) | `chrome-extension/`)**:
