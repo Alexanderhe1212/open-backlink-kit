@@ -8,6 +8,8 @@
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install_Free-10B981?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/seo-geo-auditor/cjihiidjikglbemcjnkmfgnmgihmkcfo)
 [![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge_Add--ons-Install_Free-0078D7?logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/oieodonoblikabakfalmghlnjcinohnn)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-alexanderhe1212-open-backlink-kit-51a27165/badge.svg)](https://www.tensorblock.co/mcp/servers/github-alexanderhe1212-open-backlink-kit-51a27165)
+
 **Zero-dependency Open SEO/GEO & White-Hat Backlink Closed-Loop Toolkit across 4 shareable surfaces: `npx` CLI, Zero-Config Local `MCP Server`, AI Agent `SKILL.md`, and Manifest V3 Chrome Extension (EN / 中文).**
 
 Built for indie hackers, SaaS founders, B2B teams, and AI coding agents (Claude Code, Cursor, Antigravity, Codex) who want **verifiable search + AI-citation readiness, in-tool code fixes, a 30-day AI-executable growth plan, and DR 60+ white-hat authority** without bloated dependencies, link farms, or $129/mo subscriptions.
