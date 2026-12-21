@@ -93,7 +93,7 @@ test('CLI lock, decide-lock, and locks commands manage state ledger cleanly', ()
 
   try {
     const beforeOut = execFileSync(process.execPath, [DECIDE_LOCK_CLI, targetUrl], { env, encoding: 'utf8' });
-    assert.match(beforeOut, /\[DECISION: SAFE_TO_EDIT\]/);
+    assert.match(beforeOut, /\[DECISION: CHECK_LEDGER\]/);
 
     const lockOut = execFileSync(
       process.execPath,
@@ -116,6 +116,8 @@ test('CLI lock, decide-lock, and locks commands manage state ledger cleanly', ()
       encoding: 'utf8',
     });
     assert.match(unlockOut, /\[OK\] Unlocked/);
+    const after = execFileSync(process.execPath, [DECIDE_LOCK_CLI, targetUrl], { env, encoding: 'utf8' });
+    assert.match(after, /\[DECISION: REVIEW_EDITS\]/);
   } finally {
     fs.rmSync(tmpState, { recursive: true, force: true });
   }

@@ -1,3 +1,4 @@
+import { collectInPageSnapshot, robotResponseStatus } from '../chrome-extension/public-capture.js';
 /**
  * Open Backlink Kit v3.0 - Concurrent Whole-Site SEO & GEO Crawler
  * Pure Node.js 18+ built-ins only (zero external npm dependencies).
@@ -10,6 +11,7 @@ import path from 'node:path';
 import { evaluateSeoGeoCore } from '../chrome-extension/seo-geo-core.js';
 import { buildJobsFixPrompt } from '../chrome-extension/seo-geo-fixes.js';
 import {
+  coverageNote,
   aggregateSiteAudit,
   buildLlmsTxt,
   buildPlainLanguageSitePlan,
@@ -39,35 +41,8 @@ function assertWithinWorkspaceIfRequired(resolvedPath, allowedRootDir, label) {
   }
 }
 
-async function fetchCapped(url, { timeoutMs = 8000, maxBytes = 2 * 1024 * 1024, fetchImpl = globalThis.fetch } = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const startedAt = performance.now();
-  try {
-    const res = await fetchImpl(url, {
-      redirect: 'follow',
-      signal: ctrl.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit-SiteAuditor/3.3; +https://buyernova.com/tools)',
-        Accept: 'text/html,application/xhtml+xml,application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8',
-      },
-    });
-    const ttfbMs = Math.max(0, Math.round(performance.now() - startedAt));
-    const text = (await res.text()).slice(0, maxBytes);
-    return {
-      ok: true,
-      status: res.status,
-      finalUrl: res.url || url,
-      contentType: res.headers?.get?.('content-type') || '',
-      xRobotsTag: res.headers?.get?.('x-robots-tag') || '',
-      ttfbMs,
-      text,
-    };
-  } catch (err) {
-    return { ok: false, status: 0, finalUrl: url, contentType: '', xRobotsTag: '', ttfbMs: null, text: '', error: err.message };
-  } finally {
-    clearTimeout(timer);
-  }
+function fetchCapped(url, opts = {}) {
+  return collectInPageSnapshot({mode:'resource',url,timeoutMs:opts.timeoutMs,maxBytes:opts.maxBytes,fetchImpl:opts.fetchImpl});
 }
 
 async function runPool(items, concurrency, worker) {
@@ -100,7 +75,7 @@ export async function auditFullSite(targetUrl, opts = {}) {
   const hasLlmsTxt = Boolean(llmsRes.ok && llmsRes.status >= 200 && llmsRes.status < 300 && llmsRes.text.trim().length > 20 && !/<html\b/i.test(llmsRes.text));
 
   const robotsTxt = robotsRes.ok && robotsRes.status >= 200 && robotsRes.status < 300 ? robotsRes.text : '';
-  const robotsTxtStatus = robotsRes.ok ? robotsRes.status : 0;
+  const robotsTxtStatus = robotResponseStatus(robotsRes);
 
   // 2. Discover URLs from sitemap.xml (supporting 1-level sitemap index) + homepage links
   let discoveredUrls = [];
@@ -134,12 +109,14 @@ export async function auditFullSite(targetUrl, opts = {}) {
   const homeNorm = `${origin}/`;
   const pageReports = await runPool(targetUrls, concurrency, async (pageUrl) => {
     const isHome = pageUrl.replace(/\/+$/, '') === origin.replace(/\/+$/, '') || pageUrl === homeNorm;
-    const res = isHome && homeRes.ok ? homeRes : await fetchCapped(pageUrl, { timeoutMs, fetchImpl });
+    const res = isHome ? homeRes : await fetchCapped(pageUrl, { timeoutMs, fetchImpl });
     return evaluateSeoGeoCore({
       html: res.text,
       url: res.finalUrl || pageUrl,
       status: res.status,
       reachable: res.ok,
+      captureReason: res.captureReason,
+      truncated: res.truncated,
       isLocalFile: false,
       contentType: res.contentType,
       robotsTxt,
@@ -158,7 +135,9 @@ export async function auditFullSite(targetUrl, opts = {}) {
 
 export function formatSiteAuditText(summary, { lang = 'en' } = {}) {
   const isZh = lang === 'zh';
+  if (summary.scoreStatus && summary.scoreStatus!=='measured') return buildPlainLanguageSitePlan(summary,{lang});
   const lines = [
+    coverageNote(summary,lang),
     `=== ${isZh ? '整站 SEO & GEO 五维体检报告' : 'Whole-Site 5-Dimension SEO & GEO Audit'}: ${summary.host} ===`,
     `${isZh ? '综合得分' : 'Overall Score'}: ${summary.overallScore}/100 (Grade ${summary.grade}) | ${isZh ? '扫描页数' : 'Pages Crawled'}: ${summary.pagesCrawled} | ${isZh ? '收录红线失败' : 'Indexing Blockers'}: ${summary.totalBlockersFailed} | Standards: ${summary.standardsVersion}`,
     '',
@@ -172,7 +151,7 @@ export function formatSiteAuditText(summary, { lang = 'en' } = {}) {
   if (summary.topIssues.length) {
     lines.push('', isZh ? 'Top 3 优先整改项：' : 'Top 3 Priority Fixes:');
     summary.topIssues.slice(0, 3).forEach((iss, i) => {
-      lines.push(`${i + 1}. [${iss.tier === 'blocker' ? 'BLOCKER' : 'GEO'}] ${iss.label} (${iss.affectedCount}/${summary.pagesCrawled} pages) -> ${iss.fix}`);
+      lines.push(`${i + 1}. [${iss.tier === 'blocker' ? 'BLOCKER' : 'GEO'}] ${iss.label} (${iss.affectedCount}/${summary.pagesMeasured} pages) -> ${iss.fix}`);
     });
   }
   return lines.join('\n');

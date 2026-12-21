@@ -3,7 +3,7 @@
   "name": "io.github.Alexanderhe1212/open-backlink-kit",
   "title": "SEO & GEO Auditor (Open Backlink Kit)",
   "description": "Zero-dependency 13-point SEO/GEO page & site auditor, AI fix pack, and white-hat backlink MCP.",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "websiteUrl": "https://buyernova.com/tools",
   "repository": {
     "url": "https://github.com/Alexanderhe1212/open-backlink-kit",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "open-backlink-kit",
-      "version": "3.3.0",
+      "version": "3.4.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

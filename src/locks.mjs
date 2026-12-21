@@ -11,6 +11,27 @@ import { normalizeUrl } from './lib.mjs';
 
 const DAY_MS = 86400 * 1000;
 const LOCK_STALE_MS = 15000;
+const MISSING_LEDGER = Symbol('no local page ledger');
+
+function timestamp(raw) {
+  if (typeof raw !== 'string' || !/^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d))?$/.test(raw)) return NaN;
+  const value = Date.parse(raw);
+  const date = raw.slice(0,10);
+  return Number.isFinite(value) && new Date(date).toISOString().slice(0,10) === date ? value : NaN;
+}
+
+function validateLocks(locks) {
+  const seen = new Set();
+  if (!Array.isArray(locks)) throw Error('Invalid page-locks ledger');
+  for (const record of locks) {
+    const url = normalizeLockUrl(record?.url || record?.normalized_url);
+    const start = record?.locked_at === undefined ? -Infinity : timestamp(record.locked_at);
+    if (!url || seen.has(url) || !(timestamp(record?.expires_at) > start)) {
+      throw Error('Invalid or duplicate page lock. Restore the last verified ledger before continuing.');
+    }
+    seen.add(url);
+  }
+}
 
 /**
  * Page-specific normalization preserving non-default port and query string
@@ -23,7 +44,7 @@ export function normalizeLockUrl(raw) {
   const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const u = new URL(withScheme);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    if (u.username || u.password || (u.protocol !== 'http:' && u.protocol !== 'https:')) return '';
     const host = u.hostname.toLowerCase().replace(/^www\./, '');
     if (!host) return '';
     const isDefaultPort =
@@ -57,22 +78,32 @@ export function resolveLocksFilePath(stateDir) {
 
 export function loadPageLocks(stateDir) {
   const filePath = resolveLocksFilePath(stateDir);
-  if (!fs.existsSync(filePath)) return [];
-  const raw = fs.readFileSync(filePath, 'utf8');
+  let raw;
+  try {
+    if (!fs.lstatSync(filePath).isFile()) throw Error('Expected a regular page-locks ledger.');
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    if (fs.existsSync(filePath + '.initialized')) throw Error('Page-locks ledger missing. Restore before writing.');
+    return Object.defineProperty([], MISSING_LEDGER, { value:true });
+  }
   let parsed;
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    throw new Error(`Corrupted page-locks ledger at ${filePath}: ${err.message}`);
+    throw new Error('Corrupted page-locks ledger. Restore before writing.');
   }
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.locks)) {
     throw new Error(`Invalid page-locks ledger schema at ${filePath}: expected { locks: [...] }`);
   }
+  if (Object.hasOwn(parsed,'count') && parsed.count !== parsed.locks.length) throw Error('Page-lock count mismatch');
+  validateLocks(parsed.locks);
   return parsed.locks;
 }
 
 export function savePageLocks(stateDir, locks) {
-  fs.mkdirSync(stateDir, { recursive: true });
+  validateLocks(locks);
+  fs.mkdirSync(stateDir, { recursive: true, mode:0o700 });
   const filePath = resolveLocksFilePath(stateDir);
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   const payload = {
@@ -80,8 +111,12 @@ export function savePageLocks(stateDir, locks) {
     count: locks.length,
     locks,
   };
-  fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, filePath);
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2)+'\n', {flag:'wx',mode:0o600});
+    fs.renameSync(tmpPath, filePath);
+  } finally { fs.rmSync(tmpPath, {force:true}); }
+  const marker = filePath + '.initialized';
+  if (!fs.existsSync(marker)) fs.writeFileSync(marker,'1\n',{flag:'wx',mode:0o600});
   return filePath;
 }
 
@@ -96,7 +131,7 @@ function sleepSync(ms) {
  * using an exclusive lockfile + atomic tmp/rename replacement.
  */
 export function withLocksTransaction(stateDir, mutatorFn) {
-  fs.mkdirSync(stateDir, { recursive: true });
+  fs.mkdirSync(stateDir, { recursive: true, mode:0o700 });
   const mutexPath = `${resolveLocksFilePath(stateDir)}.lock`;
   let fd = null;
   const deadline = Date.now() + 3000;
@@ -146,15 +181,8 @@ export function withLocksTransaction(stateDir, mutatorFn) {
 
 export function evaluateLockRecord(record, now = new Date()) {
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  const expiresMs = Date.parse(record?.expires_at || '');
-  if (!Number.isFinite(expiresMs)) {
-    return {
-      locked: false,
-      status: 'UNLOCKED',
-      daysRemaining: 0,
-      record,
-    };
-  }
+  const expiresMs = timestamp(record?.expires_at);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(expiresMs)) throw Error('Invalid page-lock date.');
   const remainingMs = expiresMs - nowMs;
   if (remainingMs > 0) {
     const daysRemaining = Math.max(1, Math.ceil(remainingMs / DAY_MS));
@@ -180,6 +208,13 @@ export function checkPageLock(locks, url, now = new Date()) {
   if (!norm) {
     throw new Error('Invalid URL provided to page lock check');
   }
+  validateLocks(locks);
+  if (locks[MISSING_LEDGER]) {
+    return {
+      url, normalized_url:norm, locked:null, daysRemaining:null, record:null, status:'UNAVAILABLE',
+      recommendation:'No local ledger. Check the workspace and editorial owner before editing.',
+    };
+  }
   const legacyNorm = normalizeUrl(url);
   const rawHasPortOrQuery = /[?]/.test(url) || /:[0-9]+/.test(String(url).replace(/^https?:\/\//i, ''));
   const found = (locks || []).find((r) => recordMatchesUrl(r, norm, legacyNorm, rawHasPortOrQuery));
@@ -192,7 +227,7 @@ export function checkPageLock(locks, url, now = new Date()) {
       status: 'UNLOCKED',
       daysRemaining: 0,
       record: null,
-      recommendation: 'UNLOCKED: No active cooldown lock. Safe to optimize and then lock.',
+      recommendation: 'UNLOCKED: No recorded lock in this ledger. Verify other editorial constraints before editing.',
     };
   }
   const evalRes = evaluateLockRecord(found, now);
@@ -309,6 +344,7 @@ export function listPageLocks(locks, now = new Date()) {
   unlocked.sort((a, b) => Date.parse(b.expires_at) - Date.parse(a.expires_at));
 
   return {
+    ledgerAvailable: !locks?.[MISSING_LEDGER],
     total: (locks || []).length,
     activeCount: active.length,
     unlockedCount: unlocked.length,
@@ -318,6 +354,7 @@ export function listPageLocks(locks, now = new Date()) {
 }
 
 export function formatLocksSummaryText(summary) {
+  if (summary.ledgerAvailable === false) return 'No local ledger. Check the selected workspace.';
   const lines = [
     `=== 90-Day Cooldown Locks (active=${summary.activeCount}, unlocked=${summary.unlockedCount}) ===`,
     '',

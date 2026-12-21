@@ -5,7 +5,6 @@
  * Zero external dependencies; runs identically in Chrome Extension MV3 and Node.js.
  */
 import {
-  OFFICIAL_CORE_PRINCIPLES,
   OFFICIAL_STANDARDS_VERIFIED_DATE,
   OFFICIAL_STANDARDS_VERSION,
 } from './official-standards.js';
@@ -15,6 +14,17 @@ export function normalizeOrigin(rawUrl = '') {
   const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   const u = new URL(withProto);
   return u.origin;
+}
+
+// Skip action links and parameterized resources. Never strip a token and grade a different page.
+function sampleUrl(value, origin) {
+  try {
+    const u = new URL(value,origin || undefined);
+    if (!/^https?:$/.test(u.protocol) || u.search || u.hash || u.username || u.password) return null;
+    if (origin && u.origin!==origin) return null;
+    if (/(^|\/)(logout|log-out|sign-out|signout|unsubscribe|remove|delete|revoke|reset-password|magic-link|confirm-email|oauth|callback)(\/|$)|@|%40/i.test(decodeURIComponent(u.pathname))) return null;
+    return u.href;
+  } catch {return null;}
 }
 
 export function parseSitemapXml(xmlText = '', origin = '') {
@@ -37,7 +47,8 @@ export function parseSitemapXml(xmlText = '', origin = '') {
         continue;
       }
     }
-    locs.push(raw);
+    const safe=sampleUrl(raw,origin);
+    if (safe) locs.push(safe);
   }
   return {
     isIndex,
@@ -57,7 +68,8 @@ export function extractSameOriginLinks(html = '', origin = '') {
       const u = new URL(href, origin);
       if (u.origin.toLowerCase() !== origin.toLowerCase()) continue;
       if (/\.(pdf|png|jpe?g|webp|gif|svg|ico|css|js|xml|zip|dmg|exe|mp4|mp3)$/i.test(u.pathname)) continue;
-      out.push(`${u.origin}${u.pathname}`);
+      const safe=sampleUrl(u.href,origin);
+      if (safe) out.push(safe);
     } catch {
       // ignore malformed href
     }
@@ -84,7 +96,7 @@ export function classifyPageType(rawUrl = '') {
  * Selects a balanced sample of URLs across home, conversion, product, content, and other pages.
  */
 export function selectBalancedUrls(urls = [], origin = '', maxPages = 20) {
-  const unique = [...new Set(urls.filter(Boolean))];
+  const unique = [...new Set(urls.map(u=>sampleUrl(u,origin)).filter(Boolean))];
   const homeUrl = `${origin}/`;
   if (!unique.some((u) => u.replace(/\/+$/, '') === origin.replace(/\/+$/, ''))) {
     unique.unshift(homeUrl);
@@ -132,11 +144,17 @@ function checkRate(pages, checkId) {
 
 export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
   const host = String(origin || '').replace(/^https?:\/\//i, '');
-  const pages = pageReports.map((r) => ({
+  const unverifiedPages = pageReports.filter(r=>r.capture?.reason || r.rawFetchFailed || r.scoreStatus==='unknown')
+    .map(r=>({url:r.displayTarget||r.target,reason:r.capture?.reason||'fetch_failed'}));
+  const pages = pageReports.filter(r=>!r.capture?.reason && !r.rawFetchFailed && r.scoreStatus!=='unknown').map((r) => ({
     ...r,
     pageType: classifyPageType(r.target || r.displayTarget),
   }));
 
+  const partialPages = pages.filter(r=>r.scoreStatus==='partial').length;
+  const reviewPages = pages.filter(r=>r.reviewGate?.holds?.length)
+    .map(r=>({url:r.displayTarget||r.target,holds:r.reviewGate.holds}));
+  const scoreStatus = !pages.length?'unknown':(unverifiedPages.length||partialPages)?'partial':'measured';
   const count = pages.length || 1;
   const hasSitemap = Boolean(meta.hasSitemap);
   const hasLlmsTxt = Boolean(meta.hasLlmsTxt);
@@ -175,7 +193,7 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
   ];
   const architectureScore = avg(archRates);
 
-  // 5. Off-Site Authority & Backlink Readiness
+  // 5. On-page reference signals
   const authoritySignals = [
     checkRate(pages, 'canonical_tag'),
     checkRate(pages, 'citations_links'),
@@ -197,7 +215,7 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
   const failMap = new Map();
   for (const p of pages) {
     for (const c of p.checks || []) {
-      if (c.passed) continue;
+      if (c.passed || c.state==='unknown') continue;
       const cur = failMap.get(c.id) || {
         id: c.id,
         label: c.label,
@@ -277,10 +295,10 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
       labelEn: 'Google & Bing Indexing Health',
       labelZh: '1. 技术收录底座 (Google/Bing 红线)',
       plainEn: indexingScore >= 85
-        ? 'Search and AI crawlers can read your pages cleanly.'
+        ? 'Inspect the sampled response and verify indexing separately.'
         : 'Indexing blockers found: fix mobile viewport, static HTML, robots, or canonicals first.',
       plainZh: indexingScore >= 85
-        ? 'Google、Bing 与 AI 爬虫都能顺畅抓取你的网站。'
+        ? '当前样本技术信号较完整。分别核验抓取和收录。'
         : '存在收录红线阻塞：必须先修手机适配、静态 HTML、爬虫放行或 Canonical。',
     },
     {
@@ -322,10 +340,10 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
     {
       id: 'authority',
       score: authorityScore,
-      labelEn: 'Off-Site Authority & Backlink Readiness',
-      labelZh: '5. 站外权威与白帽外链潜力',
-      plainEn: 'Ready to execute DR 60+ white-hat directories, GitHub lists, and asset-first outreach.',
-      plainZh: '建议同步推进 DR 60+ 免费白帽目录、行业媒体自荐与干货长文分发拿外部推荐链接。',
+      labelEn: 'On-page reference signals',
+      labelZh: '5. 页内来源线索',
+      plainEn: 'Inspect original sources and verify external links directly. Domain authority was not measured.',
+      plainZh: '核查原始证据和站外实际直链。此处没有测量域名权重。',
     },
   ];
 
@@ -335,12 +353,15 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
     auditedAt: new Date().toISOString(),
     standardsVersion: OFFICIAL_STANDARDS_VERSION,
     standardsVerifiedDate: OFFICIAL_STANDARDS_VERIFIED_DATE,
-    pagesCrawled: pages.length,
+    pagesCrawled: pageReports.length,
+    pagesMeasured: pages.length,
+    partialPages, unverifiedPages, reviewPages, scoreStatus,
+    verifiedScore: scoreStatus==='measured'?overallScore:null,
     sitemapFound: hasSitemap,
     sitemapUrlCount: Number(meta.sitemapUrlCount || 0),
     llmsTxtFound: hasLlmsTxt,
-    overallScore,
-    grade,
+    overallScore: pages.length?overallScore:null,
+    grade:pages.length?grade:'?',
     avgSeoHealthScore,
     avgAiVisibilityScore,
     totalBlockersFailed,
@@ -362,7 +383,9 @@ export function aggregateSiteAudit(origin, pageReports = [], meta = {}) {
       passedCount: p.passedCount,
       totalChecks: p.totalChecks,
       blockerFailedCount: p.blockerFailedCount || 0,
-      failedLabels: (p.checks || []).filter((c) => !c.passed).map((c) => c.label),
+      scoreStatus:p.scoreStatus || 'measured',
+      reviewHolds:p.reviewGate?.holds||[],
+      failedLabels: (p.checks || []).filter((c) => !c.passed && c.state!=='unknown').map((c) => c.label),
     })),
   };
 }
@@ -371,7 +394,8 @@ export function buildLlmsTxt(summary, opts = {}) {
   const host = summary.host || 'example.com';
   const origin = summary.origin || `https://${host}`;
   const goal = (opts.businessGoal || '').trim() || `Official website and resources for ${host}.`;
-  const byType = (t) => (summary.pages || []).filter((p) => p.pageType === t).slice(0, 8);
+  if (summary.scoreStatus==='unknown') return '# '+host+'\n\n> Unknown. Verify public pages before preparing a reading list.\n';
+  const byType = (t) => (summary.pages || []).filter((p) => p.pageType === t && p.scoreStatus!=='partial' && !p.reviewHolds?.length).slice(0, 8);
   const home = byType('home');
   const products = byType('product');
   const conversion = byType('conversion');
@@ -384,7 +408,7 @@ export function buildLlmsTxt(summary, opts = {}) {
     `> ${goal}`,
     ``,
     `## Key Pages`,
-    ...(home.length ? home.map((p) => `- [Homepage](${p.url})`) : [`- [Homepage](${origin}/)`]),
+    ...home.map((p) => `- [Homepage](${p.url})`),
     ...conversion.map((p) => `- [${p.url.replace(origin, '') || '/contact'}](${p.url})`),
   ];
   if (products.length) {
@@ -409,159 +433,43 @@ export function buildLlmsTxt(summary, opts = {}) {
   return lines.join('\n');
 }
 
+export function coverageNote(summary,lang='en') {
+  const zh=lang==='zh';
+  const a=summary.pagesMeasured||0,b=summary.pagesCrawled||0;
+  const counts=zh?('完整页面响应 '+a+'/'+b+'，爬虫策略待核 '+summary.partialPages+'。'):('Complete public pages '+a+'/'+b+'. Robots still unverified on '+summary.partialPages+'.');
+  return [counts,...(summary.unverifiedPages||[]).map(p=>'- '+p.url+' ('+p.reason+')'),
+    ...(summary.reviewPages||[]).map(p=>'- '+p.url+' ('+p.holds.join(', ')+')')].join('\n');
+}
+
 export function buildPlainLanguageSitePlan(summary, opts = {}) {
-  const lang = opts.lang === 'zh' ? 'zh' : 'en';
-  const goal = (opts.businessGoal || '').trim() || (
-    lang === 'zh'
-      ? '[用 1 句话填写：你卖什么产品/服务，想吸引哪类客户]'
-      : '[Fill in 1 sentence: what you sell and who your ideal buyer is]'
-  );
-  const officialUpdates = Array.isArray(opts.officialUpdates) ? opts.officialUpdates.slice(0, 5) : [];
-  const top3 = (summary.topIssues || []).slice(0, 3);
-  const weakestPages = [...(summary.pages || [])].sort((a, b) => a.score - b.score).slice(0, 5);
-
-  if (lang === 'zh') {
-    const issueLines = top3.length
-      ? top3.map(
-          (iss, i) =>
-            `${i + 1}. **[${iss.tier === 'blocker' ? '收录红线' : 'GEO优化'}] ${iss.label}**（影响 ${iss.affectedCount}/${summary.pagesCrawled} 页 | 依据：${iss.standard}）\n   - 整改动作：${iss.fix}\n   - 示例页面：${iss.sampleUrls.join(' , ')}`,
-        )
-      : ['- 全站扫描页面 13 项官方信号均表现优秀！直接把精力集中在原创行业内容扩张与 DR 60+ 白帽外链。'];
-
-    const feedBlock = officialUpdates.length
-      ? [
-          '',
-          '### 近期同步的 Google & Microsoft 官方动态',
-          ...officialUpdates.map((u) => `- [${u.vendor} · ${u.publishedAt || summary.standardsVerifiedDate}] ${u.title} (${u.url})`),
-        ]
-      : [];
-
-    return [
-      `# 🌐 整站 SEO & GEO 多维体检与 30 天流量增长方案：${summary.host}`,
-      ``,
-      `- **扫描范围**：${summary.origin}（实测并发扫描 ${summary.pagesCrawled} 个核心页面 | Sitemap：${summary.sitemapFound ? `已发现 (${summary.sitemapUrlCount} URLs)` : '未发现，请立即补充 /sitemap.xml'} | llms.txt：${summary.llmsTxtFound ? '已发现' : '未发现，建议放置 /llms.txt'}）`,
-      `- **整站综合得分**：**${summary.overallScore}/100 (等级 ${summary.grade})** | 全站检出收录红线失败项：${summary.totalBlockersFailed} 处`,
-      `- **官方标准基线**：Google Search Essentials + Microsoft Bing/Copilot Guidelines (${summary.standardsVersion})`,
-      ``,
-      `## 一、老板一眼看懂：5 大维度红绿灯得分`,
-      ``,
-      `| 维度 | 得分 | 状态 | 大白话结论 |`,
-      `| :--- | :-: | :-: | :--- |`,
-      ...summary.dimensions.map(
-        (d) => `| **${d.labelZh}** | **${d.score}/100** | ${d.score >= 85 ? '🟢 良好' : (d.score >= 65 ? '🟡 待补强' : '🔴 急需整改')} | ${d.plainZh} |`,
-      ),
-      ``,
-      `## 二、最拖后腿的 Top 3 优先整改项`,
-      ...issueLines,
-      ``,
-      `## 三、最需优先修复的页面清单`,
-      ...weakestPages.map((p) => `- \`${p.score}/100\` [${p.pageType}] ${p.url}${p.failedLabels.length ? ` -> 缺：${p.failedLabels.slice(0, 3).join('、')}` : ' (满分通过)'}`),
-      ...feedBlock,
-      ``,
-      `---`,
-      ``,
-      `## 四、复制下方整站总控提示词，直接发给你的 AI 助手执行（技术 + 产品 + 内容 + 外链）`,
-      ``,
-      '```markdown',
-      `请作为我的专属整站 SEO、GEO (AI 搜索优化) 与自然流量增长总监，帮我的网站 (${summary.origin}) 按下面 4 条主线执行 30 天流量拉升计划。`,
-      ``,
-      `我的业务与目标客户：${goal}`,
-      `整站实测基线：综合 ${summary.overallScore}/100 (${summary.grade})，扫描 ${summary.pagesCrawled} 页（技术收录 ${summary.dimensions[0].score} | 产品转化 ${summary.dimensions[1].score} | 内容GEO ${summary.dimensions[2].score} | 站内结构 ${summary.dimensions[3].score} | 外链潜力 ${summary.dimensions[4].score}）。`,
-      ``,
-      `### 第 1 周（技术收录与产品页修复）：先保 Google/Bing 稳定收录`,
-      ...top3.map((iss, i) => `${i + 1}. 批量修复 ${iss.label}（影响 ${iss.affectedCount} 页）：${iss.fix}`),
-      `- 优先重写以下低分核心页：${weakestPages.slice(0, 3).map((p) => `${p.url} (${p.score}分)`).join('；')}`,
-      `- 确保核心产品页与报价/联系页具备清晰的 25-120 词直答首段、规格参数 <table> 与首屏行动号召（CTA），修完后锁定核心 URL 90 天不反复改动。`,
-      ``,
-      `### 第 2-3 周（高转化内容与 AI 引用引擎）：每周 2-4 篇精品`,
-      `- 产出 1 篇行业基准/规格对比数据页（服务端直出 HTML <table> + Schema.org JSON-LD + 权威一手来源）。`,
-      `- 产出 1 篇客观「竞品对比 / 选型指南」与 1 篇痛点场景落地页，每篇新页从 ≥3 篇旧页加精准站内入链（零孤岛页）。`,
-      ``,
-      `### 第 4 周（DR 60+ 白帽外链与多引擎收录飞轮）`,
-      `- 提交 Google Search Console XML Sitemap 与 Bing Webmaster Tools / IndexNow 实时推送。`,
-      `- 推进 15-25 个 DR 60+ 免费白帽引荐域名（GitHub 清单、行业免费目录、权威专栏长文与 <90 词干货优先媒体自荐，精确匹配商业锚文本 <40%）。`,
-      ``,
-      `### 铁律`,
-      ...OFFICIAL_CORE_PRINCIPLES.zh.map((p) => `- ${p}`),
-      `- 严禁编造数据、评价或认证；请先问我需要补充的产品真实参数，然后立刻输出第 1 天的具体修改代码。`,
-      '```',
-      ``,
-      `---`,
-      `免费开源整站体检工具：https://github.com/Alexanderhe1212/open-backlink-kit | 免费外贸域名/邮箱体检：https://buyernova.com/tools`,
-      ``,
-    ].join('\n');
+  const zh=opts.lang==='zh';
+  const lines=[zh?'# 整站 SEO & GEO 多维体检与 30 天流量增长方案':'# 30-Day Whole-Site SEO & GEO Traffic Growth Plan',
+    '',summary.origin,'',coverageNote(summary,opts.lang),''];
+  if (summary.scoreStatus==='unknown') return [...lines, zh?'证据不足。核对访问范围后重新采样。':'Unknown. Verify intended access and repeat sampling.'].join('\n');
+  const task=String(opts.businessGoal||'').trim();
+  if (task) lines.push(task,'');
+  lines.push(summary.scoreStatus==='partial'?(zh?'样本不完整，先核对覆盖范围。':'Incomplete sample. Check coverage before scoring.'):(zh?'样本技术分 ':'Sample score ')+summary.overallScore+'/100 · '+summary.scoreStatus,
+    zh?'分数只来自可读取的页面。权重、真实收录、AI 引用和转化需要单独的证据。':
+      'The score covers readable samples only. Confirm authority, indexing, AI citations and conversions independently.','',
+    zh?'## 先复核影响较多页面的问题':'## Review recurring issues first');
+  for(const row of summary.topIssues.slice(0,5)) {
+    lines.push('- '+row.label+' · '+row.affectedCount+'/'+summary.pagesMeasured+' · '+row.sampleUrls.slice(0,2).join(', '),
+      '  '+row.fix);
   }
-
-  const issueLines = top3.length
-    ? top3.map(
-        (iss, i) =>
-          `${i + 1}. **[${iss.tier === 'blocker' ? 'INDEXING BLOCKER' : 'GEO SIGNAL'}] ${iss.label}** (Affects ${iss.affectedCount}/${summary.pagesCrawled} pages | Standard: ${iss.standard})\n   - Fix: ${iss.fix}\n   - Sample URLs: ${iss.sampleUrls.join(' , ')}`,
-      )
-    : ['- All crawled pages passed all 13 official Google & Microsoft signals. Shift 80% of effort to bottom-of-funnel content and DR 60+ white-hat backlinks.'];
-
-  const feedBlock = officialUpdates.length
-    ? [
-        '',
-        '### Recently Synced Official Google & Microsoft Updates',
-        ...officialUpdates.map((u) => `- [${u.vendor} · ${u.publishedAt || summary.standardsVerifiedDate}] ${u.title} (${u.url})`),
-      ]
-    : [];
-
-  return [
-    `# Whole-Site SEO & GEO 5-Dimension Audit + 30-Day Growth Plan: ${summary.host}`,
-    ``,
-    `- **Site Audited**: ${summary.origin} (${summary.pagesCrawled} key pages crawled | Sitemap: ${summary.sitemapFound ? `Found (${summary.sitemapUrlCount} URLs)` : 'Missing - add /sitemap.xml'} | llms.txt: ${summary.llmsTxtFound ? 'Found' : 'Missing - add /llms.txt'})`,
-    `- **Overall Site Score**: **${summary.overallScore}/100 (Grade ${summary.grade})** | Indexing Blockers Found: ${summary.totalBlockersFailed}`,
-    `- **Official Baseline**: Google Search Essentials + Microsoft Bing/Copilot Guidelines (${summary.standardsVersion})`,
-    ``,
-    `## 1. Plain-Language 5-Dimension Executive Scoreboard`,
-    ``,
-    `| Dimension | Score | Status | Plain-English Takeaway |`,
-    `| :--- | :-: | :-: | :--- |`,
-    ...summary.dimensions.map(
-      (d) => `| **${d.labelEn}** | **${d.score}/100** | ${d.score >= 85 ? 'GREEN' : (d.score >= 65 ? 'AMBER' : 'RED')} | ${d.plainEn} |`,
-    ),
-    ``,
-    `## 2. Top 3 Priority Bottlenecks to Fix First`,
-    ...issueLines,
-    ``,
-    `## 3. Lowest-Scoring Pages Requiring Immediate Attention`,
-    ...weakestPages.map((p) => `- \`${p.score}/100\` [${p.pageType}] ${p.url}${p.failedLabels.length ? ` -> Missing: ${p.failedLabels.slice(0, 3).join(', ')}` : ' (100% PASS)'}`),
-    ...feedBlock,
-    ``,
-    `---`,
-    ``,
-    `## 4. Hand This Whole-Site Prompt Directly to Your AI Agent (Technical + Products + Content + Backlinks)`,
-    ``,
-    '```markdown',
-    `Act as my dedicated Whole-Site SEO, GEO (AI Search), and Organic Traffic Growth Director for ${summary.origin}.`,
-    `Execute this 30-day multi-dimension growth roadmap step by step.`,
-    ``,
-    `My business & ideal customer: ${goal}`,
-    `Measured site baseline: Overall ${summary.overallScore}/100 (${summary.grade}) across ${summary.pagesCrawled} pages (Indexing ${summary.dimensions[0].score} | Products ${summary.dimensions[1].score} | Content/GEO ${summary.dimensions[2].score} | Architecture ${summary.dimensions[3].score} | Authority ${summary.dimensions[4].score}).`,
-    ``,
-    `### Week 1 (Technical Indexing + Product/Conversion Pages)`,
-    ...top3.map((iss, i) => `${i + 1}. Resolve ${iss.label} across ${iss.affectedCount} page(s): ${iss.fix}`),
-    `- Upgrade lowest-scoring priority pages first: ${weakestPages.slice(0, 3).map((p) => `${p.url} (${p.score}/100)`).join('; ')}`,
-    `- Ensure product and quote/contact pages have a 25-120w Answer-First intro, structured specs table, clear above-the-fold CTA, and lock edited URLs for 90 days.`,
-    ``,
-    `### Weeks 2-3 (High-Intent Content & AI Citation Engine)`,
-    `- Publish 2-4 high-intent pages/week: 1 original data/benchmark guide with semantic HTML <table> & JSON-LD, 1 honest comparison/alternative guide, and 1 buyer-workflow landing page.`,
-    `- Add >=3 contextual internal links from existing pages into every new page (zero orphan pages).`,
-    ``,
-    `### Week 4 (DR 60+ White-Hat Backlinks & Multi-Engine Indexing)`,
-    `- Verify XML sitemap in Google Search Console and push updated URLs via Bing Webmaster Tools / IndexNow.`,
-    `- Build 15-25 DR 60+ free white-hat referring domains (curated directories, GitHub lists, official-API articles, and <90w asset-first pitches; keep exact-match commercial anchors <40%).`,
-    ``,
-    `### Official Guardrails`,
-    ...OFFICIAL_CORE_PRINCIPLES.en.map((p) => `- ${p}`),
-    `- Never fabricate metrics, reviews, or claims. Ask me for any missing real product facts, then output Day 1 concrete code edits.`,
-    '```',
-    ``,
-    `---`,
-    `Open-Source Whole-Site Auditor: https://github.com/Alexanderhe1212/open-backlink-kit | Free Domain & Email Health Tools: https://buyernova.com/tools`,
-    ``,
-  ].join('\n');
+  lines.push('',...(zh?[
+    '## 复测顺序',
+    '1. 第 1 至 3 天保留当前版本。核对品牌、页面职责、事实来源和保护期，排除未授权的修改。',
+    '2. 第 4 至 7 天选择一个获准修改的页面和可比对照页。复查答案、条件、原始证据与下一步。',
+    '3. 第 8 至 14 天核对抓取、实际收录和同一组问题的引用。保留无响应和未知项。',
+    '4. 第 15 至 30 天复核同一批页面的有效行为。外链按来源、目标和留存核验。若有回归，只恢复受影响的改动。',
+  ]:[
+    '## Retest sequence',
+    '1. Days 1-3. Save the version. Verify brand, page purpose, factual support and change permissions.',
+    '2. Days 4-7. Choose one authorized page and one comparable control. Review the answer, limits, source and next step.',
+    '3. Days 8-14. Verify crawl, URL indexing and citations for the same questions. Preserve missing data.',
+    '4. Days 15-30. Compare qualified outcomes for this cohort. Check backlink source, target and retention. Revert only the affected change if needed.',
+  ]));
+  return lines.join('\n');
 }
 
 function escapeHtml(str = '') {
@@ -575,9 +483,13 @@ function escapeHtml(str = '') {
 export function renderSiteAuditHtmlReport(summary, opts = {}) {
   const lang = opts.lang === 'zh' ? 'zh' : 'en';
   const planMd = buildPlainLanguageSitePlan(summary, opts);
+  if (summary.scoreStatus==='unknown') {
+    return '<!doctype html><html lang="'+lang+'"><meta charset="utf-8"><title>Unverified sample</title><body><main><h1>'+
+      escapeHtml(summary.host)+'</h1><pre style="white-space:pre-wrap">'+escapeHtml(planMd)+'</pre></main></body></html>';
+  }
   const accent = summary.overallScore >= 80 ? '#10b981' : (summary.overallScore >= 60 ? '#f59e0b' : '#ef4444');
 
-  const dimCards = summary.dimensions
+  const dimCards = (summary.scoreStatus==='partial'?[]:summary.dimensions)
     .map((d) => {
       const col = d.score >= 85 ? '#10b981' : (d.score >= 65 ? '#f59e0b' : '#ef4444');
       return `<div class="dim-card">
@@ -592,11 +504,11 @@ export function renderSiteAuditHtmlReport(summary, opts = {}) {
     .map((p) => {
       const badgeCls = p.score >= 85 ? 'b-pass' : (p.score >= 60 ? 'b-warn' : 'b-fail');
       return `<tr>
-        <td><span class="badge ${badgeCls}">${p.score}</span></td>
+        <td><span class="badge ${badgeCls}">${p.scoreStatus==='partial'?'?':p.score}</span></td>
         <td><code>${escapeHtml(p.pageType)}</code></td>
         <td class="url-cell">${escapeHtml(p.url)}</td>
         <td>${p.blockerFailedCount > 0 ? `<span class="b-fail-txt">${p.blockerFailedCount}</span>` : '<span class="b-pass-txt">0</span>'}</td>
-        <td>${escapeHtml(p.failedLabels.slice(0, 3).join(', ') || 'All 13 PASS')}</td>
+        <td>${escapeHtml(p.failedLabels.slice(0, 3).join(', ') || (p.scoreStatus==='partial'?'Incomplete':p.reviewHolds?.length?'Review pending':'13 checks passed'))}</td>
       </tr>`;
     })
     .join('\n');
@@ -643,14 +555,14 @@ export function renderSiteAuditHtmlReport(summary, opts = {}) {
 <div class="wrap">
   <section class="hero">
     <div>
-      <div class="eyebrow">OPEN BACKLINK KIT v3.0 · GOOGLE &amp; MICROSOFT OFFICIAL STANDARDS (${escapeHtml(summary.standardsVersion)})</div>
+      <div class="eyebrow">OPEN BACKLINK KIT v3.4 · SAMPLED SIGNALS (${escapeHtml(summary.standardsVersion)})</div>
       <h1>${escapeHtml(summary.host)}</h1>
-      <p class="sub">${lang === 'zh' ? `并发扫描 ${summary.pagesCrawled} 个核心页面 · 收录红线失败 ${summary.totalBlockersFailed} 处 · 体检时间 ${summary.auditedAt.slice(0, 10)}` : `Crawled ${summary.pagesCrawled} key pages · ${summary.totalBlockersFailed} indexing blockers · Audited ${summary.auditedAt.slice(0, 10)}`}</p>
+      <p class="sub">${lang === 'zh' ? `并发扫描 ${summary.pagesCrawled} 个核心页面 · 技术问题待核 ${summary.totalBlockersFailed} 处 · 体检时间 ${summary.auditedAt.slice(0, 10)}` : `Crawled ${summary.pagesCrawled} key pages · ${summary.totalBlockersFailed} indexing blockers · Audited ${summary.auditedAt.slice(0, 10)}`}</p>
     </div>
-    <div class="score-box"><b>${summary.overallScore}</b><span>GRADE ${escapeHtml(summary.grade)}</span></div>
+    <div class="score-box"><b>${summary.scoreStatus==='partial'?'?':summary.overallScore}</b><span>${summary.scoreStatus==='partial'?(lang==='zh'?'样本不完整':'PARTIAL'):'GRADE '+escapeHtml(summary.grade)}</span></div>
   </section>
 
-  <section class="dims">${dimCards}</section>
+  <pre style="white-space:pre-wrap">${escapeHtml(coverageNote(summary,lang))}</pre>\n  <section class="dims">${dimCards}</section>
 
   <section class="panel">
     <h2>${lang === 'zh' ? '全站页面红绿体检明细' : 'Crawled Pages Breakdown'}</h2>

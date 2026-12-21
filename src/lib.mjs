@@ -3,20 +3,10 @@
  * Zero external dependencies (Node.js 18+ built-ins only).
  */
 
-export const PLATFORM_DEFAULT_DR = {
-  'github.com': 96,
-  'reddit.com': 91,
-  'dev.to': 91,
-  'linkedin.com': 98,
-  'medium.com': 95,
-  'youtube.com': 100,
-  'behance.net': 93,
-  'pinterest.com': 94,
-  'news.ycombinator.com': 91,
-  'v2ex.com': 79,
-  'producthunt.com': 91,
-  'sourceforge.net': 92,
-};
+import {declaredRating,findObservation,reviewCandidate,verifiedFollowable} from './link-review.mjs';
+
+// Retain the exported name for older integrations. Platform scores are not page evidence.
+export const PLATFORM_DEFAULT_DR = Object.freeze({});
 
 export function normalizeUrl(raw) {
   if (!raw || typeof raw !== 'string') return '';
@@ -40,18 +30,11 @@ export function normalizeDomain(raw) {
 }
 
 export function inferDomainRating(dest) {
-  const explicit = Number(dest?.domain_rating);
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  const dom = normalizeDomain(dest?.website_url || dest?.submission_url || dest?.url || '');
-  return PLATFORM_DEFAULT_DR[dom] || 0;
+  return declaredRating(dest);
 }
 
 export function isFreePricing(dest) {
-  const p = String(dest?.pricing || '').toLowerCase().trim();
-  if (p === 'free' || p === 'freemium') return true;
-  const t = String(dest?.type || '').toLowerCase();
-  if ((t === 'github' || t === 'subreddit') && (p === '' || p === 'unknown')) return true;
-  return false;
+  return ['free','freemium'].includes(String(dest?.pricing || '').trim().toLowerCase());
 }
 
 export function mergeDestinationPools(brandDestinations = [], publicDestinations = [], usePublicPool = true) {
@@ -70,47 +53,20 @@ export function mergeDestinationPools(brandDestinations = [], publicDestinations
   return merged;
 }
 
-export function scoreDestination(dest, brandProfile) {
-  const dr = inferDomainRating(dest);
-  const traffic = Number(dest?.monthly_traffic) || 0;
-  const linkBonus = String(dest?.link_type || '').toLowerCase() === 'dofollow' ? 15 : 0;
-  const freeBonus = String(dest?.pricing || '').toLowerCase() === 'free' ? 12 : (isFreePricing(dest) ? 6 : 0);
-  const originBonus = dest?._origin === 'brand' ? 18 : 0;
-
-  let relevance = 0;
-  if (brandProfile) {
-    const cats = (dest?.categories || []).map((c) => String(c).toLowerCase());
-    const prefCats = new Set((brandProfile.preferred_categories || []).map((c) => c.toLowerCase()));
-    for (const c of cats) {
-      if (prefCats.has(c)) relevance += 8;
-    }
-    const haystack = [
-      dest?.name,
-      dest?.description,
-      dest?.audience,
-      dest?.eligibility,
-      ...(dest?.categories || []),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    for (const kw of brandProfile.keywords || []) {
-      if (haystack.includes(kw.toLowerCase())) relevance += 4;
-    }
-    if ((brandProfile.default_types || []).includes(dest?.type)) {
-      relevance += 5;
-    }
-  }
-
-  const trafficScore = traffic > 0 ? Math.min(20, Math.log10(traffic) * 3) : 0;
-  return Math.round((dr + linkBonus + freeBonus + originBonus + relevance + trafficScore) * 10) / 10;
+export function scoreDestination(dest,brandProfile,auditMap=null) {
+  return reviewCandidate(dest,{brandProfile,audit:findObservation(dest,auditMap)}).score;
 }
 
 export function filterDestinations(destinations, opts = {}) {
   const {
     brandProfile = null,
     trackedRecords = [],
+    auditMap = null,
+    brand,
+    reviewOnly = false,
+    now = new Date().toISOString(),
     minDr = 0,
+    minVerifiedDr,
     freeOnly = false,
     dofollowOnly = false,
     types = [],
@@ -119,6 +75,11 @@ export function filterDestinations(destinations, opts = {}) {
     includeTracked = false,
     limit = 20,
   } = opts;
+  if (!Number.isFinite(minDr) || minDr<0 || minDr>100) throw Error('Listed rating must be between 0 and 100.');
+  if (minVerifiedDr!==undefined && (!Number.isFinite(minVerifiedDr) || minVerifiedDr<0 || minVerifiedDr>100)) {
+    throw Error('A sourced rating filter must be between 0 and 100.');
+  }
+
 
   const trackedUrls = new Set();
   const trackedDomains = new Set();
@@ -135,7 +96,7 @@ export function filterDestinations(destinations, opts = {}) {
   }
 
   const typeSet = new Set(
-    (types.length ? types : (brandProfile?.default_types || [])).map((t) => String(t).toLowerCase()),
+    (types.length ? types : (reviewOnly ? [] : brandProfile?.default_types || [])).map((t) => String(t).toLowerCase()),
   );
   const catSet = new Set(categories.map((c) => String(c).toLowerCase()));
   const q = String(query || '').trim().toLowerCase();
@@ -143,9 +104,14 @@ export function filterDestinations(destinations, opts = {}) {
   const matched = [];
   for (const d of destinations || []) {
     const dr = inferDomainRating(d);
-    if (minDr > 0 && dr < minDr) continue;
+    if (minDr > 0 && (dr===null || dr < minDr)) continue;
     if (freeOnly && !isFreePricing(d)) continue;
-    if (dofollowOnly && String(d?.link_type || '').toLowerCase() !== 'dofollow') continue;
+    if (brand && d.brand && d.brand!==brand) continue;
+    const audit=findObservation(d,auditMap,brand || d.brand,now);
+    if (dofollowOnly && !verifiedFollowable(audit)) continue;
+    const review=reviewCandidate(d,{brandProfile,trackedRecords,now,audit});
+    if (minVerifiedDr!==undefined && (review.rating===null || review.rating<minVerifiedDr)) continue;
+    if (review.decision==='exclude' || (reviewOnly && review.decision!=='review')) continue;
     if (typeSet.size > 0 && !typeSet.has(String(d?.type || '').toLowerCase())) continue;
 
     if (catSet.size > 0) {
@@ -171,13 +137,16 @@ export function filterDestinations(destinations, opts = {}) {
     matched.push({
       ...d,
       domain_rating: dr,
-      _score: scoreDestination(d, brandProfile),
+      _audit_status: audit?.audit_status || audit?.state || null,
+      _review: review,
+      _score: review.score,
     });
   }
 
   matched.sort((a, b) => {
+    if (a._review.decision!==b._review.decision) return a._review.decision==='review'?-1:1;
     if (b._score !== a._score) return b._score - a._score;
-    const drDiff = (Number(b.domain_rating) || 0) - (Number(a.domain_rating) || 0);
+    const drDiff = (b._review.rating ?? -1) - (a._review.rating ?? -1);
     if (drDiff !== 0) return drDiff;
     return (Number(b.monthly_traffic) || 0) - (Number(a.monthly_traffic) || 0);
   });
@@ -301,7 +270,8 @@ export function summarizeTracker(records, rdTarget = 50) {
     total: (records || []).length,
     byStatus,
     dr60Plus,
-    publishedReferringDomains: publishedDomains.size,
+    trackedPublishedHosts: publishedDomains.size,
+    publishedReferringDomains: publishedDomains.size, // legacy count of claims, not a verified RD metric
     rdTarget,
   };
 }
@@ -334,7 +304,7 @@ export function parseCompetitorCsv(csvText) {
   };
   const headers = splitRow(lines[0]).map((h) => h.toLowerCase());
   const urlIdx = headers.findIndex((h) => h.includes('source url') || h.includes('referring page') || h === 'url' || h.includes('backlink'));
-  const drIdx = headers.findIndex((h) => h === 'dr' || h.includes('domain rating') || h.includes('authority'));
+  const drIdx = headers.findIndex((h) => h === 'dr' || h.includes('domain rating'));
   if (urlIdx === -1) return [];
 
   const seenDomains = new Set();
@@ -349,7 +319,7 @@ export function parseCompetitorCsv(csvText) {
     rows.push({
       url,
       domain: dom,
-      domain_rating: drIdx >= 0 ? (Number(cols[drIdx]) || inferDomainRating({ url })) : inferDomainRating({ url }),
+      domain_rating: drIdx >= 0 ? declaredRating({domain_rating:cols[drIdx]}) : null,
     });
   }
   return rows;
@@ -370,7 +340,6 @@ function sortByDrDesc(list) {
 export function formatTrackerMarkdown(records, brandProfile = {}, opts = {}) {
   const rdTarget = Number(brandProfile?.rd_milestone_target) || 50;
   const s = summarizeTracker(records, rdTarget);
-  const pct = Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100));
   const anchorAudit = auditAnchorProfile(records, brandProfile?.name || '');
   const brandName = brandProfile?.name || opts.brandSlug || 'Unknown Brand';
   const domain = brandProfile?.domain || '';
@@ -383,10 +352,10 @@ export function formatTrackerMarkdown(records, brandProfile = {}, opts = {}) {
     `# Backlink Progress Report - ${brandName}${domain ? ` (${domain})` : ''}`,
     '',
     `- **Generated**: ${dateStr}`,
-    `- **${s.rdTarget} RD Milestone**: ${s.publishedReferringDomains}/${s.rdTarget} Referring Domains (${pct}%)`,
-    `- **Funnel**: total=${s.total} | published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | DR60+=${s.dr60Plus} | anchorGuard=${anchorAudit.ok ? 'OK' : 'WARN'}`,
+    '- **Publication claims** '+s.trackedPublishedHosts+' distinct hosts. Use audit-live for verified destinations and retention.',
+    `- **Funnel**: total=${s.total} | published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | Listed DR60+=${s.dr60Plus} | anchorGuard=${anchorAudit.ok ? 'OK' : 'WARN'}`,
     '',
-    `## Published (${published.length})`,
+    `## Marked published, pending verification (${published.length})`,
     '',
   ];
 

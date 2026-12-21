@@ -21,3 +21,22 @@ jobs:
       - run: node bin/audit-url.mjs --help
       - run: node bin/open-seo-mcp --help
       - run: node bin/syndicate.mjs --help
+      - name: Verify distributable files and offline container start
+        if: matrix.node-version == 22
+        run: |
+          npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/package.json"
+          node --input-type=module - "$RUNNER_TEMP/package.json" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const [manifest] = JSON.parse(readFileSync(process.argv[2]));
+          const expected = ['package.json', ...JSON.parse(readFileSync('package.json')).files];
+          assert.deepEqual(manifest.files.map(f => f.path).sort(), expected.sort());
+          NODE
+          docker build --network=none -t backlink-kit-ci .
+          docker run --network none --rm backlink-kit-ci --help
+          docker run --network none --rm --entrypoint node backlink-kit-ci -e "
+            const fs = require('node:fs');
+            if (!process.getuid() || fs.readdirSync('state').length ||
+                fs.existsSync('brands.json') || fs.readdirSync('sources').join() !== 'example.json') process.exit(1);
+            fs.accessSync('state', fs.constants.W_OK);
+            import('./src/mcp-server.mjs').then(m => { if(m.MCP_TOOLS.length < 8) process.exit(1); });"

@@ -4,3 +4,9 @@ brands.json
 .env
 .DS_Store
 *.log
+sources/*.json
+!sources/example.json
+.env.*
+*.zip
+*.crx
+*.tgz

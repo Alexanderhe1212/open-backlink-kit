@@ -1,3 +1,4 @@
+import { captureProblem, compareAnswers, publicReview, reviewFor } from './page-evidence.js';
 /**
  * Open Backlink Kit v3.3 - Shared Pure Official Google & Microsoft SEO/GEO Core
  * Calibrated to Google Search Essentials, Google Mobile-First Indexing,
@@ -100,14 +101,14 @@ export function sanitizeUrlForDisplay(rawUrl) {
     u.password = '';
     u.hash = '';
     if (u.search) {
-      const keys = [...new Set([...u.searchParams.keys()])];
+      const keys = [...new Set([...u.searchParams.keys()])].filter(k=>/^(?:[a-zA-Z][\w.-]{0,39}|<[a-zA-Z]{1,16}>)$/.test(k));
       u.search = '';
       const queryHint = keys.length > 0 ? `?${keys.slice(0, 3).map((k) => `${k}=...`).join('&')}` : '';
       return `${u.origin}${u.pathname}${queryHint}`;
     }
     return `${u.origin}${u.pathname}`;
   } catch {
-    return trimmed.split(/[?#]/)[0] || trimmed;
+    return '(unverified URL)';
   }
 }
 
@@ -249,11 +250,29 @@ export function scanStartTags(html, targetTagName) {
 }
 
 function stripHiddenElements(html) {
-  // Remove elements explicitly hidden with boolean `hidden` or `aria-hidden="true"` (except img checked separately)
-  return String(html || '').replace(
-    /<(div|section|article|p|span|aside|main)\b[^>]*(?:\bhidden\b|\baria-hidden\s*=\s*["']?true["']?)[^>]*>[\s\S]*?<\/\1>/gi,
-    ' ',
-  );
+  // Attribute tokens only. A class like "visually-hidden-mobile" is not an HTML hidden attribute.
+  const input=String(html || '');
+  const tag=/<(\/?)([\w:-]+)\b((?:[^"'>]|"[^"]*"|'[^']*')*)>/g;
+  const voids=/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/;
+  let m, hidden='', depth=0, start=0, out='';
+  while ((m=tag.exec(input))) {
+    const name=m[2].toLowerCase();
+    if (hidden) {
+      if (name===hidden) {
+        depth+=m[1]?-1:1;
+        if (!depth) {hidden='';start=tag.lastIndex;}
+      }
+      continue;
+    }
+    if (m[1] || !/hidden|style/i.test(m[3])) continue;
+    const attrs=parseAttributes(m[3]);
+    if (!Object.hasOwn(attrs,'hidden') && String(attrs['aria-hidden']).toLowerCase()!=='true' &&
+        !/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style||'')) continue;
+    out+=input.slice(start,m.index)+' ';
+    start=tag.lastIndex;
+    if (!voids.test(name) && !/\/\s*$/.test(m[3])) {hidden=name;depth=1;}
+  }
+  return out+(hidden?'':input.slice(start));
 }
 
 export function stripHtmlToText(fragment) {
@@ -288,6 +307,7 @@ export function extractJsonLdSchemas(rawHtml) {
   const withoutComments = String(rawHtml || '').replace(/<!--[\s\S]*?-->/g, '');
   const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   const recognizedInSchemaOrg = [];
+  const faqItems = [];
   let validBlocks = 0;
   let invalidBlocks = 0;
   let hasSchemaContext = false;
@@ -336,6 +356,10 @@ export function extractJsonLdSchemas(rawHtml) {
         if (typeof t === 'string' && t.trim()) {
           const cleanType = t.trim().replace(/^https?:\/\/(www\.)?schema\.org\//i, '');
           const lowerType = cleanType.toLowerCase();
+          if (lowerType==='faqpage') {
+            const entries=Array.isArray(node.mainEntity)?node.mainEntity:[node.mainEntity];
+            for (const entry of entries) faqItems.push(entry || null);
+          }
           if (RECOGNIZED_SCHEMA_TYPES.has(lowerType)) {
             recognizedInSchemaOrg.push(cleanType);
           }
@@ -373,6 +397,7 @@ export function extractJsonLdSchemas(rawHtml) {
   return {
     validBlocks,
     invalidBlocks,
+    faqItems,
     hasSchemaContext,
     recognizedTypes: [...new Set(recognizedInSchemaOrg)],
     entity: {
@@ -640,11 +665,17 @@ export function buildPrioritizedJobs(report) {
   const pageUrl = report.displayTarget || report.target || '(page)';
   const checkById = new Map((report.checks || []).map((c) => [c.id, c]));
 
-  const addJob = ({ key, title, severity, owner, impact, reach, effort, evidence, steps, doneWhen, affectedUrls }) => {
+  const related = {
+    http_access:['http_status'], ai_search_bots_blocked:['ai_crawler_robots'],
+    csr_rendering_gap:['static_word_count'], snippet_restrictions:['ai_crawler_robots'],
+    canonical_hreflang:['canonical_tag'], schema_entity_consistency:['schema_json_ld'],
+    mobile_viewport:['mobile_viewport'],
+  };
+  const addJob = ({ key, checkIds=related[key] || [], title, severity, owner, impact, reach, effort, evidence, steps, doneWhen, affectedUrls }) => {
     const safeEffort = Math.max(1, Number(effort) || 1);
     const priorityScore = Math.round((((Number(impact) || 1) * (Number(reach) || 1)) / safeEffort) * 10) / 10;
     rawJobs.push({
-      key,
+      key, checkIds,
       title,
       severity,
       owner,
@@ -689,7 +720,7 @@ export function buildPrioritizedJobs(report) {
     const blockedList = [...blockedSearch, ...blockedAiSearch];
     addJob({
       key: 'ai_search_bots_blocked',
-      title: 'Unblock Search & AI Search retrieval bots',
+      title: 'Review intended search and AI retrieval policies',
       severity: 'critical',
       owner: 'Engineering / SEO',
       impact: 10,
@@ -699,13 +730,11 @@ export function buildPrioritizedJobs(report) {
         ? `Page has noindex directive (${robotsCheck.value}).`
         : `robots.txt blocks retrieval bots: ${blockedList.join(', ')}.`,
       steps: [
-        ...(hasMetaNoindex ? ['Remove noindex from <meta name="robots"> and X-Robots-Tag HTTP response headers.'] : []),
-        ...(blockedList.length > 0
-          ? [`Allow ${blockedList.join(', ')} in /robots.txt (keep AI training bots like GPTBot/ClaudeBot separate if desired).`]
-          : []),
-        'Verify /robots.txt returns HTTP 200 OK.',
+        'Check whether this URL is intended to be public and indexed.',
+        'Confirm crawler-specific policy with the site owner. Preserve intentional restrictions.',
+        'Verify the public robots and page headers for this path.',
       ],
-      doneWhen: 'All search engines (Googlebot, Bingbot) and AI search bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot) are allowed and no noindex tag is present.',
+      doneWhen: 'The observed rules match the access and indexing policy approved for this URL.',
     });
   }
 
@@ -724,7 +753,7 @@ export function buildPrioritizedJobs(report) {
     }
     addJob({
       key: 'csr_rendering_gap',
-      title: 'Eliminate JS-only CSR starvation via SSR or pre-rendering',
+      title: 'Compare the primary answer before and after JavaScript',
       severity: 'critical',
       owner: 'Engineering',
       impact: 9,
@@ -732,10 +761,10 @@ export function buildPrioritizedJobs(report) {
       effort: 4,
       evidence: `${evParts.join('; ')}.`,
       steps: [
-        'Enable SSR, SSG, or edge pre-rendering so primary body copy (>=300 words), <h1>, <link rel="canonical">, and JSON-LD ship in the initial HTML payload.',
+        'Check whether the initial HTML contains all the facts needed for this task. Avoid padding the text.',
         'Avoid hydrating critical headings, product specs, or schema blocks exclusively on client-side mount.',
       ],
-      doneWhen: 'Raw HTML word parity is >= 80% of rendered DOM with >= 300 static words, plus H1, canonical, and JSON-LD present in view-source.',
+      doneWhen: 'The main answer and necessary constraints are understandable in the source and the rendered page.',
     });
   }
 
@@ -744,19 +773,19 @@ export function buildPrioritizedJobs(report) {
   if (ttfb && ttfb.overAiCliff) {
     addJob({
       key: 'ttfb_ai_cliff',
-      title: 'Reduce TTFB below 1,800 ms AI retrieval timeout cliff',
+      title: 'Repeat the first-byte measurement under comparable conditions',
       severity: 'high',
       owner: 'DevOps / CDN',
       impact: 8,
       reach: 9,
       effort: 3,
-      evidence: `Measured TTFB is ${ttfb.ms} ms (exceeds ${ttfb.thresholdMs} ms AI retrieval safety threshold).`,
+      evidence: `Observed ${ttfb.ms} ms. The ${ttfb.thresholdMs} ms review threshold is a toolkit heuristic.`,
       steps: [
-        'Enable CDN full-page edge caching (e.g. Cloudflare Cache Rules / stale-while-revalidate) for anonymous HTML requests.',
+        'Repeat on comparable routes and networks. Exclude private or personalized responses from shared caching.',
         'Optimize slow origin database queries, cold-start serverless functions, or blocking middleware.',
         'Ensure gzip/brotli compression and HTTP/2 or HTTP/3 are active at the edge.',
       ],
-      doneWhen: 'Measured navigation and HTTP TTFB stays consistently under 800 ms (and always below 1,800 ms).',
+      doneWhen: 'Record median first-byte time and range over equivalent requests before and after a change.',
     });
   }
 
@@ -765,7 +794,7 @@ export function buildPrioritizedJobs(report) {
   if (cfEmail && cfEmail.detected) {
     addJob({
       key: 'cloudflare_email_obfuscation',
-      title: 'Disable Cloudflare Email Obfuscation to stop /cdn-cgi/ 404s & contact hiding',
+      title: 'Check the contact path with email protection enabled',
       severity: 'high',
       owner: 'DevOps / CDN',
       impact: 7,
@@ -773,10 +802,10 @@ export function buildPrioritizedJobs(report) {
       effort: 1,
       evidence: `Detected ${cfEmail.linkCount} /cdn-cgi/l/email-protection link(s) and ${cfEmail.placeholderCount} [email protected] token(s) in raw HTML.`,
       steps: [
-        'In Cloudflare Dashboard -> Scrape Shield -> disable "Email Address Obfuscation" (or create a Configuration Rule disabling it on public marketing/docs routes).',
-        'Render public business contact addresses cleanly or route inquiries through a server-rendered contact form so crawlers do not hit /cdn-cgi/l/email-protection 404s.',
+        'Preserve obfuscation. Inspect the public link text and destination with scripts enabled and disabled.',
+        'If needed, add a route to the approved contact form. Keep private addresses hidden.',
       ],
-      doneWhen: 'Zero /cdn-cgi/l/email-protection links and zero [email protected] placeholders appear in raw HTML.',
+      doneWhen: 'A visitor can locate the intended contact path without exposing a private address.',
     });
   }
 
@@ -786,7 +815,7 @@ export function buildPrioritizedJobs(report) {
     const flags = [...snip.directives, ...(snip.dataNosnippetCount > 0 ? [`data-nosnippet(${snip.dataNosnippetCount})`] : [])];
     addJob({
       key: 'snippet_restrictions',
-      title: 'Remove restrictive nosnippet / noarchive directives blocking AI quotes',
+      title: 'Confirm snippet controls match the page policy',
       severity: snip.hasNosnippet || snip.hasMaxSnippetZero ? 'high' : 'medium',
       owner: 'Engineering / SEO',
       impact: snip.hasNosnippet || snip.hasMaxSnippetZero ? 9 : 6,
@@ -794,10 +823,10 @@ export function buildPrioritizedJobs(report) {
       effort: 1,
       evidence: `Detected snippet restriction(s): ${flags.join(', ')}.`,
       steps: [
-        'Remove nosnippet, max-snippet:0, and noarchive from <meta name="robots"> and X-Robots-Tag headers on public content pages.',
-        'Remove data-nosnippet attributes from key answer paragraphs, product specs, and comparison tables.',
+        'Compare meta, headers and data-nosnippet with the approved policy.',
+        'Keep intentional exclusions and private information protected.',
       ],
-      doneWhen: 'No nosnippet, max-snippet:0, noarchive, or unintended data-nosnippet attributes appear on public content.',
+      doneWhen: 'The owner can verify the intended preview restrictions on this URL.',
     });
   }
 
@@ -835,7 +864,7 @@ export function buildPrioritizedJobs(report) {
     if (entityIncomplete && !entity.orgHasSameAs) missingEntity.push('Organization.sameAs');
     addJob({
       key: 'schema_entity_consistency',
-      title: 'Add valid Schema.org JSON-LD with complete Organization logo & sameAs',
+      title: 'Review structured data and visible facts',
       severity: schemaCheck && !schemaCheck.passed ? 'high' : 'medium',
       owner: 'Engineering / SEO',
       impact: 8,
@@ -846,9 +875,9 @@ export function buildPrioritizedJobs(report) {
         : `Organization JSON-LD is missing ${missingEntity.join(' and ')}.`,
       steps: [
         'Embed valid <script type="application/ld+json"> with "@context": "https://schema.org" and an accurate page "@type".',
-        'Include an Organization node with an absolute https:// "logo" URL and verified "sameAs" profile URLs (GitHub, LinkedIn, official social/directory profiles).',
+        'Include identity or profile links only when verified and relevant.',
       ],
-      doneWhen: 'Valid JSON-LD passes parser checks and Organization entity declares both logo and sameAs URLs.',
+      doneWhen: 'Relevant JSON-LD parses and its claims match visible evidence.',
     });
   }
 
@@ -859,15 +888,16 @@ export function buildPrioritizedJobs(report) {
   if (metaFailures.length > 0) {
     addJob({
       key: 'indexing_metadata',
-      title: 'Fix <title>, <meta description>, and single <h1> structure',
+      checkIds: metaFailures.map(c=>c.id),
+      title: 'Review '+ metaFailures.map(c=>c.label).join(', '),
       severity: 'medium',
       owner: 'SEO / Content',
       impact: 7,
       reach: 8,
       effort: 2,
       evidence: metaFailures.map((c) => `${c.label}: ${c.value}`).join('; '),
-      steps: metaFailures.map((c) => c.fix),
-      doneWhen: '<title> is 30-60 weighted chars, <meta description> is 70-160 weighted chars, and exactly one descriptive <h1> exists in raw HTML.',
+      steps: metaFailures.map(c => c.review?.change || c.fix),
+      doneWhen: metaFailures.map(c=>c.review?.retest || c.label).join(' '),
     });
   }
 
@@ -878,15 +908,16 @@ export function buildPrioritizedJobs(report) {
   if (geoFailures.length > 0) {
     addJob({
       key: 'geo_answer_structure',
-      title: 'Add Answer-First summary paragraph and extractable semantic HTML table',
+      checkIds: geoFailures.map(c=>c.id),
+      title: 'Review '+ geoFailures.map(c=>c.label).join(', '),
       severity: 'medium',
       owner: 'SEO / Content',
       impact: 7,
       reach: 7,
       effort: 2,
       evidence: geoFailures.map((c) => `${c.label}: ${c.value}`).join('; '),
-      steps: geoFailures.map((c) => c.fix),
-      doneWhen: 'A 25-120 word direct-answer <p> sits directly after <h1> and a semantic <table> (with <thead>/<th>) or structured <h2> + list hierarchy is server-rendered.',
+      steps: geoFailures.map(c => c.review?.change || c.fix),
+      doneWhen: geoFailures.map(c=>c.review?.retest || c.label).join(' '),
     });
   }
 
@@ -914,15 +945,16 @@ export function buildPrioritizedJobs(report) {
   if (mediaFailures.length > 0) {
     addJob({
       key: 'links_and_media',
-      title: 'Strengthen internal/external citations and image alt text coverage',
+      checkIds: mediaFailures.map(c=>c.id),
+      title: 'Review '+ mediaFailures.map(c=>c.label).join(', '),
       severity: 'low',
       owner: 'SEO / Content',
       impact: 5,
       reach: 6,
       effort: 2,
       evidence: mediaFailures.map((c) => `${c.label}: ${c.value}`).join('; '),
-      steps: mediaFailures.map((c) => c.fix),
-      doneWhen: 'Page has >= 1 internal link, >= 1 authoritative external citation, and >= 90% (or 100% for <10 images) valid alt attributes.',
+      steps: mediaFailures.map(c => c.review?.change || c.fix),
+      doneWhen: mediaFailures.map(c=>c.review?.retest || c.label).join(' '),
     });
   }
 
@@ -1034,11 +1066,18 @@ export function evaluateSeoGeoCore({
   robotsTxtStatus = 200,
   xRobotsTag = '',
   rawFetchFailed = false,
+  truncated = false,
+  captureReason = null,
   domStats = null,
   ttfbMs = null,
   auditedAt = new Date().toISOString(),
 } = {}) {
-  const rawHtml = String(html || '');
+  const reason = captureProblem({
+    html:String(html || ''),status,reachable,contentType,rawFetchFailed,truncated,captureReason,
+  });
+  rawFetchFailed = Boolean(reason);
+  const rawHtml = reason ? '' : String(html || '');
+  if (reason) {domStats=null; robotsTxt=''; xRobotsTag='';}
   const noComments = rawHtml.replace(/<!--[\s\S]*?-->/g, ' ');
   const noScriptsStyles = noComments.replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
 
@@ -1124,7 +1163,11 @@ export function evaluateSeoGeoCore({
         .filter((a) => String(a.rel || '').toLowerCase().split(/\s+/).includes('canonical'))
     : [];
   const canonicalHref = headCanonicals[0] ? String(headCanonicals[0].href || '').trim() : '';
-  const canonicalIsAbsolute = /^https?:\/\/.+/i.test(canonicalHref);
+  let canonicalIsAbsolute = false;
+  try {
+    const c=new URL(canonicalHref);
+    canonicalIsAbsolute=/^https?:\/\//i.test(canonicalHref) && !c.username && !c.password;
+  } catch {}
   const canonicalPassed =
     !rawFetchFailed &&
     headCanonicals.length === 1 &&
@@ -1183,7 +1226,7 @@ export function evaluateSeoGeoCore({
   }
 
   // 8. Schema.org JSON-LD present (10 pts)
-  const schema = extractJsonLdSchemas(rawHtml);
+  const schema = extractJsonLdSchemas(rawHtml.replace(/<(?:template|noscript)\b[^>]*>[\s\S]*?<\/(?:template|noscript)>/gi,' '));
   const schemaPassed =
     !rawFetchFailed &&
     schema.validBlocks >= 1 &&
@@ -1269,8 +1312,10 @@ export function evaluateSeoGeoCore({
   const robotsFetchUnverified =
     !isLocalFile &&
     !rawFetchFailed &&
-    (robotsTxtStatus === 0 || robotsTxtStatus === 429 || robotsTxtStatus >= 500);
+    (![200,404,410].includes(robotsTxtStatus) ||
+      (robotsTxtStatus===200 && /<(?:html|head|body|title|form)\b/i.test(robotsTxt)));
 
+  if (robotsFetchUnverified || robotsTxtStatus!==200) robotsTxt='';
   const robotsEval = evaluateRobotsTxtForBots(robotsTxt, targetPath, AI_AND_SEARCH_BOTS);
   const robotsPassed =
     !rawFetchFailed &&
@@ -1285,13 +1330,13 @@ export function evaluateSeoGeoCore({
     robotsFix = 'Raw HTTP fetch unavailable; verify robots directives over HTTP.';
   } else if (metaBlocked.length > 0) {
     robotsValue = `Blocked (${metaBlocked[0]})`;
-    robotsFix = `Remove noindex directive (${metaBlocked.join(', ')}) so search and AI engines can index this page.`;
+    robotsFix = 'Confirm whether this page should be public and indexed. Preserve intentional noindex directives.';
   } else if (robotsFetchUnverified) {
     robotsValue = robotsTxtStatus ? `robots.txt HTTP ${robotsTxtStatus}` : 'robots.txt unreachable';
-    robotsFix = `Ensure /robots.txt returns HTTP 200 (or 404 if unused); crawlers suspend indexing on 5xx/unreachable robots.txt (${robotsValue}).`;
+    robotsFix = 'Verify the full robots.txt response and intended access policy before suggesting changes.';
   } else if (robotsEval.blockedBots.length > 0) {
     robotsValue = `Blocked: ${robotsEval.blockedBots.slice(0, 3).join(', ')}`;
-    robotsFix = `Allow ${robotsEval.blockedBots.join(', ')} in /robots.txt so AI search and grounding engines can cite your page.`;
+    robotsFix = 'Check the listed agents against your intended search and training policies. Keep intentional limits.';
   }
 
   // 12. Answer-First opening paragraph length (25-120 words after H1) (6 pts)
@@ -1476,9 +1521,13 @@ export function evaluateSeoGeoCore({
   ];
 
   const checks = rawChecks.map((c) => {
+    const unknown = reason || (c.id==='ai_crawler_robots' && robotsFetchUnverified && !metaBlocked.length);
     const std = CHECK_STANDARDS[c.id] || {};
     return {
       ...c,
+      state:unknown?'unknown':c.passed?'pass':'fail',
+      review:reviewFor(c.id),
+      ...(reason?{passed:false,earned:0,value:'Unverified ('+reason+')',fix:'Check the public response before changing this page.'}:{}),
       tier: std.tier || 'geo',
       standard: std.authority || 'Google Search Essentials & Bing Webmaster Guidelines',
       standardUrl: std.url || 'https://developers.google.com/search/docs/essentials',
@@ -1487,11 +1536,12 @@ export function evaluateSeoGeoCore({
 
   const score = checks.reduce((sum, c) => sum + c.earned, 0);
   const passedCount = checks.filter((c) => c.passed).length;
-  const failedCount = checks.length - passedCount;
+  const unknownCount = checks.filter(c=>c.state==="unknown").length;
+  const failedCount = checks.length - passedCount - unknownCount;
   const blockerChecks = checks.filter((c) => c.tier === 'blocker');
   const blockerCount = blockerChecks.length;
-  const blockerFailedCount = blockerChecks.filter((c) => !c.passed).length;
-  const grade = score >= 95 ? 'A+' : (score >= 85 ? 'A' : (score >= 70 ? 'B' : (score >= 50 ? 'C' : 'D')));
+  const blockerFailedCount = blockerChecks.filter(c=>c.state==='fail').length;
+  const grade = reason?'?':score >= 95 ? 'A+' : (score >= 85 ? 'A' : (score >= 70 ? 'B' : (score >= 50 ? 'C' : 'D')));
 
   const csrRisk = Boolean(
     !rawFetchFailed &&
@@ -1503,6 +1553,12 @@ export function evaluateSeoGeoCore({
 
   // v3.3.0: Separated AI Search vs AI Training bot access, Cloudflare/Edge pitfalls, Parity, Hreflang, Entity, Dual Scores & Jobs
   const aiBotAccess = evaluateAiBotAccess(robotsTxt, targetPath);
+  aiBotAccess.verified=!robotsFetchUnverified && !rawFetchFailed;
+  if (!aiBotAccess.verified) {
+    for (const key of ['searchEngines','aiSearch','aiTraining']) {
+      if (aiBotAccess[key]) {aiBotAccess[key].allowed=[];aiBotAccess[key].blocked=[];}
+    }
+  }
   const cloudflareEmailObfuscation = detectCloudflareEmailObfuscation(rawHtml);
   const snippetControls = extractSnippetControls(allMetas, xRobotsTag, rawHtml);
   const ttfb = evaluateTtfbSignal(ttfbMs);
@@ -1537,6 +1593,8 @@ export function evaluateSeoGeoCore({
       rawPresent: Boolean(canonicalHref),
       domPresent: domStats && domStats.domCanonical !== undefined ? Boolean(domStats.domCanonical) : Boolean(canonicalHref),
       missingInRaw: canonicalMissingInRaw,
+      conflict: Boolean(parityAvailable && canonicalHref && domStats.domCanonical &&
+        normalizeComparablePageUrl(canonicalHref)!==normalizeComparablePageUrl(domStats.domCanonical)),
     },
     jsonLd: {
       rawCount: schema.validBlocks,
@@ -1610,8 +1668,25 @@ export function evaluateSeoGeoCore({
   const seoHealthGrade = scoreToGrade(seoHealthScore);
   const aiVisibilityGrade = scoreToGrade(aiVisibilityScore);
 
+  const answers=reason?null:compareAnswers(schema.faqItems,stripHtmlToText(visibleBodyHtml),intro,stripHtmlToText);
+  const holds=[];
+  if (reason) holds.push(reason);
+  if (robotsFetchUnverified) holds.push('robots_unverified');
+  if (metaBlocked.length) holds.push('index_policy');
+  if (parity.canonical.conflict || headCanonicals.length>1 || bodyCanonicals.length) holds.push('canonical_conflict');
+  if (answers?.faq.review) holds.push('faq_copy_unconfirmed');
+  if (schema.invalidBlocks) holds.push('invalid_structured_data');
+  if (csrStarvation) holds.push('source_dom_gap');
+  if (isLocalFile) holds.push('local_snapshot');
+  const scoreStatus=reason?'unknown':unknownCount?'partial':'measured';
   const report = {
-    target: url || '(inline-html)',
+    target: sanitizeUrlForDisplay(url || '(inline-html)'),
+    // Keep legacy numeric fields for 3.x clients. Gate every presentation on scoreStatus.
+    scoreStatus, verifiedScore:scoreStatus==='measured'?score:null, unknownCount, answers,
+    capture:{source:isLocalFile?'local_file':'anonymous_html',status:Number(status)||null,reason,
+      complete:!reason,truncated:Boolean(truncated),robotsStatus:robotsTxtStatus},
+    reviewGate:{holds,canPublish:null,pageLock:'unknown',factualSupport:null,brandConfirmed:null,
+      indexed:null,citations:null,qualifiedInquiries:null},
     displayTarget: sanitizeUrlForDisplay(url || '(inline-html)'),
     auditedAt: stripXmlIllegalChars(auditedAt),
     standardsVersion: OFFICIAL_STANDARDS_VERSION,
@@ -1650,7 +1725,7 @@ export function evaluateSeoGeoCore({
     metadata: {
       title: titleText,
       h1: primaryH1,
-      canonical: canonicalHref,
+      canonical: canonicalHref ? sanitizeUrlForDisplay(canonicalHref) : '',
       staticWordCount: staticWords,
       schemaTypes: schema.recognizedTypes,
       internalLinks: linksInfo.internalCount,
@@ -1659,6 +1734,7 @@ export function evaluateSeoGeoCore({
     checks,
   };
 
-  report.jobs = buildPrioritizedJobs(report);
+  report.jobs = publicReview(report) || buildPrioritizedJobs(report);
+  if (robotsFetchUnverified) report.jobs=report.jobs.filter(j=>j.key!=='ai_search_bots_blocked');
   return report;
 }

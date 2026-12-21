@@ -1,3 +1,4 @@
+import { observationMap, summarizeEvidence, readHistory, formatEvidence } from './link-register.mjs';
 /**
  * Open Backlink Kit v2.0 - Zero-Config Local MCP Server (JSON-RPC 2.0 over stdio)
  * Zero external npm dependencies. Compatible with Claude Code, Cursor, Antigravity, and Codex.
@@ -50,14 +51,14 @@ const LATEST_PROTOCOL_VERSION = '2025-06-18';
 
 export const MCP_SERVER_INFO = {
   name: 'open-backlink-kit',
-  version: '3.3.0',
+  version: '3.4.0',
 };
 
 export const MCP_TOOLS = [
   {
     name: 'audit_seo_geo_url',
     description:
-      'Run the 12-point zero-JS SEO & GEO readiness audit (Google Search Essentials, Bing/Copilot semantic tables, Schema.org JSON-LD, AI crawler robots, Answer-First intro) on any live HTTP(S) URL or workspace HTML file. Optionally writes a shareable 1080x1350 Red/Green SVG scorecard inside the workspace.',
+      'Run the 13-signal SEO, GEO and answer readiness audit (Google Search Essentials, Bing/Copilot semantic tables, Schema.org JSON-LD, AI crawler robots, Answer-First intro) on any live HTTP(S) URL or workspace HTML file. Optionally writes a shareable 1080x1350 Red/Green SVG scorecard inside the workspace.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -172,7 +173,7 @@ export const MCP_TOOLS = [
   {
     name: 'find_whitehat_backlinks',
     description:
-      'Query curated DR 60+ free white-hat backlink and GEO off-site citation targets (directories, GitHub Awesome lists, launchpads, communities) by category, minimum Domain Rating, link type, or keyword.',
+      'Find research candidates. Listing labels, dated evidence and observed links are separate. No outreach or submissions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -182,7 +183,7 @@ export const MCP_TOOLS = [
         },
         min_dr: {
           type: 'number',
-          description: 'Minimum Domain Rating (0-100). Defaults to 60.',
+          description: 'Minimum rating listed by the directory. Defaults to 50 for general research or 0 for reviewed leads and dated-rating filters.',
         },
         query: {
           type: 'string',
@@ -198,7 +199,15 @@ export const MCP_TOOLS = [
         },
         dofollow_only: {
           type: 'boolean',
-          description: 'Only include dofollow targets. Defaults to false.',
+          description: 'Require a recent observation of this exact source and target without a link restriction.',
+        },
+        review_only: {
+          type: 'boolean',
+          description: 'Require a completed evidence review before shortlisting. No submissions.',
+        },
+        min_verified_dr: {
+          type:'number',minimum:0,maximum:100,
+          description:'Require a sourced rating with an observation date in the past 90 days.',
         },
         brand: {
           type: 'string',
@@ -210,6 +219,11 @@ export const MCP_TOOLS = [
         },
       },
     },
+  },
+  {
+    name:'read_backlink_evidence',
+    description:'Summarize a local brand register offline. Distinguish publication claims, direct observations, approximate domains, and retention. No URLs, tracker notes, submissions or new requests.',
+    inputSchema:{type:'object',properties:{brand:{type:'string',description:'Configured brand slug'}},required:['brand'],additionalProperties:false},
   },
   {
     name: 'check_90d_page_lock',
@@ -304,15 +318,42 @@ function loadDestinationsForMcp(stateDir, brand, brandProfile) {
   };
 }
 
-function loadTrackedForBrand(stateDir, brand) {
-  if (!brand || !VALID_SLUG_RE.test(brand)) return [];
-  const p = path.join(stateDir, `tracker-${brand}.json`);
-  if (!fs.existsSync(p)) return [];
-  try {
-    return JSON.parse(fs.readFileSync(p, 'utf8')).records || [];
-  } catch {
+function loadTrackedForBrand(stateDir,brand,required=false) {
+  if (!brand || !VALID_SLUG_RE.test(brand)) {
+    if (required) throw Error('A configured brand is required.');
     return [];
   }
+  const file=path.join(stateDir,'tracker-'+brand+'.json');
+  if (!fs.existsSync(file)) {
+    if (required) throw Error('No tracker for this brand. Totals are unknown.');
+    return [];
+  }
+  let tracker;
+  try {
+    if (!fs.lstatSync(file).isFile()) throw Error('Unexpected tracker path');
+    tracker=JSON.parse(fs.readFileSync(file,'utf8'));
+  } catch {throw Error('Unreadable brand tracker. Totals are unknown.');}
+  if (!Array.isArray(tracker?.records) || (Object.hasOwn(tracker,'count') && tracker.count!==tracker.records.length) || tracker.brand && tracker.brand!==brand ||
+      tracker.records.some(r=>!r || typeof r!=='object' || r.brand && r.brand!==brand)) {
+    throw Error('Invalid tracker or mismatched brand.');
+  }
+  return tracker.records;
+}
+
+function publicTarget(row) {
+  const field=(v,fallback='unknown')=>typeof v==='string' && !v.includes('@') ? v.replace(/[\r\n|<>]/g,' ').slice(0,125).trim()||fallback:fallback;
+  const clean=v=>{
+    try {
+      const u=new URL(v);
+      if (!/^https?:$/.test(u.protocol) || u.username || u.password || /@|%40/i.test(u.pathname)) return null;
+      return u.origin+u.pathname;
+    } catch {return null;}
+  };
+  return {
+    name:field(row.name),type:field(row.type),website_url:clean(row.website_url),submission_url:clean(row.submission_url),
+    domain_rating:row.domain_rating,datedRating:row._review.rating,pricing:field(row.pricing),
+    linkState:field(row._audit_status),review:row._review,
+  };
 }
 
 async function executeMcpTool(name, args, context = {}) {
@@ -355,7 +396,7 @@ async function executeMcpTool(name, args, context = {}) {
       throw new Error('Missing required string parameter "target" (URL or workspace HTML file path).');
     }
     const report = await auditTarget(target, { allowedRootDir: workspaceDir });
-    const failing = report.checks.filter((c) => !c.passed);
+    const failing = report.checks.filter((c) => c.state==='fail');
     const snippets = failing.map((c) => ({
       id: c.id,
       number: c.number,
@@ -376,8 +417,11 @@ async function executeMcpTool(name, args, context = {}) {
       content: [{ type: 'text', text: textOut }],
       structuredContent: {
         target: report.displayTarget || report.target,
-        score: report.score,
-        grade: report.grade,
+        score: report.verifiedScore,
+        scoreStatus: report.scoreStatus,
+        verifiedScore: report.verifiedScore,
+        reviewGate: report.reviewGate,
+        grade: report.scoreStatus==='measured' ? report.grade : null,
         failedCount: failing.length,
         aiFixPrompt,
         snippets,
@@ -415,8 +459,11 @@ async function executeMcpTool(name, args, context = {}) {
       content: [{ type: 'text', text: textOut }],
       structuredContent: {
         target: report.displayTarget || report.target,
-        score: report.score,
-        grade: report.grade,
+        score: report.verifiedScore,
+        scoreStatus: report.scoreStatus,
+        verifiedScore: report.verifiedScore,
+        reviewGate: report.reviewGate,
+        grade: report.scoreStatus==='measured' ? report.grade : null,
         failedCount: report.failedCount,
         blockerFailedCount: report.blockerFailedCount,
         standardsVersion: report.standardsVersion,
@@ -489,7 +536,7 @@ async function executeMcpTool(name, args, context = {}) {
     };
   }
 
-  if (name === 'find_whitehat_backlinks') {
+  if (name === 'find_whitehat_backlinks' || name==='read_backlink_evidence') {
     const brandsMap = resolveBrandsMap();
     let brand = null;
     let brandProfile = null;
@@ -502,12 +549,27 @@ async function executeMcpTool(name, args, context = {}) {
       brandProfile = brandsMap[candidate];
     }
 
-    const trackedRecords = loadTrackedForBrand(stateDir, brand);
+    const trackedRecords = loadTrackedForBrand(stateDir, brand, name==='read_backlink_evidence');
+    if (name==='read_backlink_evidence') {
+      const summary=summarizeEvidence(brand,trackedRecords,readHistory(stateDir,brand));
+      const {items,...stats}=summary;
+      const groups=values=>{
+        const counts=Object.create(null);
+        for(const name of values) counts[name]=(counts[name]||0)+1;
+        return counts;
+      };
+      stats.states=groups(items.map(i=>i.current));
+      stats.retention=Object.fromEntries([7,30,90].map(day=>[day,groups(items.map(i=>i.retention[day]))]));
+      return {content:[{type:'text',text:formatEvidence(summary)}],structuredContent:stats,isError:false};
+    }
     const { pool, usingStarterFallback } = loadDestinationsForMcp(stateDir, brand, brandProfile);
 
-    const minDr = safeArgs.min_dr !== undefined ? Number(safeArgs.min_dr) : 60;
+    const minDr = safeArgs.min_dr !== undefined ? Number(safeArgs.min_dr) : (safeArgs.review_only===true || safeArgs.min_verified_dr!==undefined ? 0 : 50);
     if (!Number.isFinite(minDr) || minDr < 0 || minDr > 100) {
       throw new Error('Parameter "min_dr" must be a number between 0 and 100.');
+    }
+    if (['free_only','dofollow_only','review_only'].some(k=>k in safeArgs && typeof safeArgs[k]!=='boolean')) {
+      throw Error('Use boolean values for evidence filters.');
     }
     const freeOnly = safeArgs.free_only !== undefined ? Boolean(safeArgs.free_only) : true;
     const dofollowOnly = safeArgs.dofollow_only !== undefined ? Boolean(safeArgs.dofollow_only) : false;
@@ -521,7 +583,8 @@ async function executeMcpTool(name, args, context = {}) {
 
     const matches = filterDestinations(pool, {
       brandProfile,
-      trackedRecords,
+      trackedRecords,brand,auditMap:observationMap(stateDir,brand),
+      reviewOnly:safeArgs.review_only===true,minVerifiedDr:safeArgs.min_verified_dr,
       minDr,
       freeOnly,
       dofollowOnly,
@@ -531,27 +594,19 @@ async function executeMcpTool(name, args, context = {}) {
       limit,
     });
 
-    const lines = [
-      `Found ${matches.length} white-hat backlink targets (minDR=${minDr}, freeOnly=${freeOnly}${usingStarterFallback ? ', pool=curated-starter' : ', pool=synced-full'}):`,
-      '',
-      '| # | DR | Pricing | Link | Type | Name | Submission URL |',
-      '| :-: | :-: | :--- | :--- | :--- | :--- | :--- |',
+    const candidates=matches.map(publicTarget);
+    const lines=[
+      'Research candidates '+candidates.length+'. Directory ratings and terms are unverified labels. Confirm evidence manually.',
+      '| Name | Decision | Listed DR | Dated DR | Pricing | Observed link | Source |',
+      '|---|---|---|---|---|---|---|',
+      ...candidates.map(m=>'| '+[m.name,m.review.decision,m.domain_rating??'unknown',m.datedRating??'unknown',m.pricing,m.linkState,m.submission_url||m.website_url||'unknown'].join(' | ')+' |'),
     ];
-    matches.forEach((m, i) => {
-      lines.push(
-        `| ${i + 1} | ${m.domain_rating || '-'} | ${m.pricing || 'free'} | ${m.link_type || '-'} | ${m.type || '-'} | ${m.name} | ${m.submission_url || m.website_url || ''} |`,
-      );
-    });
-    if (usingStarterFallback) {
-      lines.push('', 'Tip: Run `npx open-backlink-kit sync` to expand local cache to 3,500+ curated targets.');
-    }
-
     return {
       content: [{ type: 'text', text: lines.join('\n') }],
       structuredContent: {
         count: matches.length,
         usingStarterFallback,
-        targets: matches,
+        targets: candidates,
       },
       isError: false,
     };
@@ -608,7 +663,7 @@ async function executeMcpTool(name, args, context = {}) {
     if (action === 'lock') {
       const days = safeArgs.days !== undefined ? Number(safeArgs.days) : 90;
       const reason = typeof safeArgs.reason === 'string' ? safeArgs.reason : '90-day editorial observation cooldown';
-      const force = Boolean(safeArgs.force);
+      const force = safeArgs.force === true;
 
       const res = withLocksTransaction(stateDir, (current) => {
         const reg = registerPageLock(current, { url, days, reason, force });

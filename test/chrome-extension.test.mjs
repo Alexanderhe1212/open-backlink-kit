@@ -20,7 +20,7 @@ test('Chrome extension manifest.json is valid Manifest V3 with least-privilege p
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.3.0');
+  assert.equal(manifest.version, '3.4.0');
   assert.equal(manifest.name, 'SEO & GEO Auditor');
   assert.ok(manifest.description.length <= 132, `manifest description too long: ${manifest.description.length}`);
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
@@ -178,7 +178,7 @@ test('All CLI binaries execute properly through npm-style symlinks and repo has 
 
 test('Package remains 100% zero-dependency and README/SKILL/UI copy contain zero em-dashes', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '3.3.0');
+  assert.equal(pkg.version, '3.4.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 

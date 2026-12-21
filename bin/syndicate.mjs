@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertTrackerUrls } from '../src/link-evidence.mjs';
 import { checkBrandIsolation } from '../src/lib.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,8 @@ const EXIT_ISOLATION_BLOCKED = 4;
 
 function resolveBrandsPath() {
   if (process.env.BACKLINKS_BRANDS_FILE) return process.env.BACKLINKS_BRANDS_FILE;
+  const local = path.join(process.cwd(), 'brands.json');
+  if (fs.existsSync(local)) return local;
   const userPath = path.join(ROOT_DIR, 'brands.json');
   if (fs.existsSync(userPath)) return userPath;
   return path.join(ROOT_DIR, 'brands.example.json');
@@ -80,12 +83,15 @@ export function runIsolationGuard(brand, { meta, body }, brandsMap) {
   const combined = [meta.title, meta.description, meta.canonical_url, body].filter(Boolean).join('\n');
   const res = checkBrandIsolation(combined, brand, brandsMap);
   if (!res.ok) return res;
-  const expectedDomain = brandsMap?.[brand]?.domain;
-  if (meta.canonical_url && expectedDomain && !meta.canonical_url.toLowerCase().includes(expectedDomain.toLowerCase())) {
-    return {
-      ok: false,
-      violations: [`canonical_url "${meta.canonical_url}" does not match brand "${brand}" domain "${expectedDomain}"`],
-    };
+  const expected = String(brandsMap?.[brand]?.domain || '').toLowerCase().replace(/^www\./,'');
+  if (meta.canonical_url) {
+    try {
+      const page = new URL(meta.canonical_url);
+      assertTrackerUrls(brand,brandsMap,meta.canonical_url,meta.canonical_url);
+      if (page.hostname.replace(/^www\./,'') !== expected) throw Error();
+    } catch {
+      return {ok:false, violations:['Use the configured public brand host and a clean canonical URL.']};
+    }
   }
   return { ok: true, violations: [] };
 }
@@ -108,11 +114,13 @@ async function publishDevTo(brand, parsed, tokens, { isDraft, isDryRun }) {
     },
   };
   if (isDryRun) {
-    console.log(`[DRY-RUN OK] DEV.to brand=${brand} title="${payload.article.title}" tags=${JSON.stringify(payload.article.tags)} canonical=${payload.article.canonical_url || '(none)'}`);
+    console.log(`[DRY-RUN OK] DEV.to brand=${brand} draft=${isDraft} chars=${parsed.body.length}`);
     return { ok: true, dryRun: true };
   }
   const res = await fetch('https://dev.to/api/articles', {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
     headers: {
       'Content-Type': 'application/json',
       'api-key': apiKey,
@@ -121,7 +129,7 @@ async function publishDevTo(brand, parsed, tokens, { isDraft, isDryRun }) {
     body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`DEV.to API HTTP ${res.status}: ${data.error || JSON.stringify(data)}`);
+  if (!res.ok) throw new Error(`DEV.to API HTTP ${res.status}`);
   console.log(`[OK] DEV.to [${brand}] ${isDraft ? 'Draft' : 'Published'}: ${data.url} (id=${data.id})`);
   return { ok: true, url: data.url, id: data.id };
 }
@@ -152,6 +160,8 @@ async function publishLinkedIn(brand, parsed, tokens, { isDryRun }) {
   }
   const res = await fetch('https://api.linkedin.com/rest/posts', {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
@@ -161,8 +171,7 @@ async function publishLinkedIn(brand, parsed, tokens, { isDryRun }) {
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`LinkedIn API HTTP ${res.status}: ${txt.slice(0, 300)}`);
+    throw new Error(`LinkedIn API HTTP ${res.status}`);
   }
   const postId = res.headers.get('x-restli-id') || '(created)';
   console.log(`[OK] LinkedIn [${brand}] Published: ${postId}`);
@@ -185,15 +194,19 @@ async function publishBluesky(brand, parsed, tokens, { isDryRun }) {
   }
   const sessionRes = await fetch('https://bsky.social/xrpc/com.atproto.server.createSession', {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identifier: handle, password: appPassword }),
   });
   const session = await sessionRes.json().catch(() => ({}));
   if (!sessionRes.ok || !session.accessJwt) {
-    throw new Error(`Bluesky auth failed HTTP ${sessionRes.status}: ${JSON.stringify(session)}`);
+    throw new Error(`Bluesky auth failed HTTP ${sessionRes.status}`);
   }
   const postRes = await fetch('https://bsky.social/xrpc/com.atproto.repo.createRecord', {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${session.accessJwt}`,
@@ -209,7 +222,7 @@ async function publishBluesky(brand, parsed, tokens, { isDryRun }) {
     }),
   });
   const post = await postRes.json().catch(() => ({}));
-  if (!postRes.ok) throw new Error(`Bluesky post failed HTTP ${postRes.status}: ${JSON.stringify(post)}`);
+  if (!postRes.ok) throw new Error(`Bluesky post failed HTTP ${postRes.status}`);
   console.log(`[OK] Bluesky [${brand}] Published: ${post.uri}`);
   return { ok: true, uri: post.uri };
 }
@@ -224,28 +237,34 @@ function parseCli(argv) {
     const a = argv[i];
     if (a === '--draft') isDraft = true;
     else if (a === '--dry-run') isDryRun = true;
-    else if (a === '--brand') brand = argv[++i];
-    else if (a.startsWith('--brand=')) brand = a.slice('--brand='.length);
-    else if (!a.startsWith('--') && !filePath) filePath = a;
+    else if (a === '--brand' && brand===null) brand = argv[++i];
+    else if (a.startsWith('--brand=') && brand===null) brand = a.slice('--brand='.length);
+    else if (!a.startsWith('-') && !filePath) filePath = a;
+    else return {invalid:true};
   }
   return { cmd, brand, isDraft, isDryRun, filePath };
 }
 
 async function main() {
-  const { cmd, brand, isDraft, isDryRun, filePath } = parseCli(process.argv.slice(2));
+  const { cmd, brand, isDraft, isDryRun, filePath, invalid } = parseCli(process.argv.slice(2));
+  if (invalid || (isDraft && cmd !== 'devto')) {
+    console.error('Unknown or conflicting options. Only devto supports a remote --draft. Use --dry-run for local review.');
+    process.exitCode = 2;
+    return;
+  }
   if (!cmd || cmd === '--help' || cmd === 'help') {
     console.log('Usage: syndicate <check|devto|linkedin|bluesky|all> [article.md] --brand <slug> [--draft] [--dry-run]');
     return;
   }
 
   const brandsMap = loadBrandsMap();
-  if (!brand || !brandsMap[brand]) {
+  if (!brand || !Object.hasOwn(brandsMap,brand) || !brandsMap[brand] || !/^[a-z0-9_-]+$/i.test(brand)) {
     console.error(`Missing or unknown --brand <slug>. Available: ${Object.keys(brandsMap).join(', ')}`);
     process.exitCode = 2;
     return;
   }
 
-  const tokens = loadBrandTokens(brand);
+  const tokens = isDryRun ? {} : loadBrandTokens(brand);
   if (cmd === 'check') {
     console.log(`Brand: ${brand} (${brandsMap[brand].domain}) | Token file: ${TOKEN_PATH}`);
     console.log(`  DEV.to API Key:   ${tokens.devto_api_key ? 'CONFIGURED' : 'MISSING'}`);
@@ -284,7 +303,7 @@ async function main() {
     if (tokens.devto_api_key || isDryRun) results.push(await publishDevTo(brand, parsed, tokens, opts));
     if ((tokens.linkedin_access_token && tokens.linkedin_author_urn) || isDryRun) results.push(await publishLinkedIn(brand, parsed, tokens, opts));
     if ((tokens.bluesky_handle && tokens.bluesky_app_password) || isDryRun) results.push(await publishBluesky(brand, parsed, tokens, opts));
-    if (!results.length || results.every((r) => !r.ok)) process.exitCode = EXIT_NOT_CONFIGURED;
+    if (!results.length || results.some((r) => !r.ok)) process.exitCode = EXIT_NOT_CONFIGURED;
   } else {
     console.error(`Unknown command: ${cmd}`);
     process.exitCode = 2;
@@ -297,5 +316,11 @@ if (
   fs.existsSync(invokedSyndicatePath) &&
   fs.realpathSync(invokedSyndicatePath) === fs.realpathSync(fileURLToPath(import.meta.url))
 ) {
-  await main();
+  try {
+    await main();
+  } catch (err) {
+    const safe = /^(?:DEV\.to API|LinkedIn API|Bluesky (?:auth|post) failed) HTTP [1-5]\d\d$/.test(err.message);
+    console.error(safe ? err.message : 'Check inputs and platform status. A request may have an unknown outcome. Verify before retrying.');
+    process.exitCode = 1;
+  }
 }

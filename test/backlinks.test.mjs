@@ -70,15 +70,15 @@ test('normalizeUrl and normalizeDomain strip protocol, www, trailing slash', () 
   assert.equal(normalizeDomain('https://www.acmesaas.example.com/tools'), 'acmesaas.example.com');
 });
 
-test('inferDomainRating assigns platform defaults for GitHub and Reddit', () => {
-  assert.equal(inferDomainRating({ website_url: 'https://github.com/foo/bar', domain_rating: null }), 96);
-  assert.equal(inferDomainRating({ website_url: 'https://www.reddit.com/r/SideProject', domain_rating: null }), 91);
+test('inferDomainRating leaves unspecified platform metrics unknown', () => {
+  assert.equal(inferDomainRating({ website_url: 'https://github.com/foo/bar', domain_rating: null }), null);
+  assert.equal(inferDomainRating({ website_url: 'https://www.reddit.com/r/SideProject', domain_rating: null }), null);
 });
 
-test('isFreePricing handles free, freemium, github/subreddit unknown, and paid', () => {
+test('isFreePricing rejects unknown terms even on large platforms', () => {
   assert.equal(isFreePricing({ pricing: 'free' }), true);
   assert.equal(isFreePricing({ pricing: 'freemium' }), true);
-  assert.equal(isFreePricing({ type: 'github', pricing: 'unknown' }), true);
+  assert.equal(isFreePricing({ type: 'github', pricing: 'unknown' }), false);
   assert.equal(isFreePricing({ type: 'directory', pricing: 'paid' }), false);
 });
 
@@ -92,7 +92,7 @@ test('mergeDestinationPools respects usePublicPool=false for vertical B2B sites'
   assert.equal(onlyBrand[0]._origin, 'brand');
 });
 
-test('filterDestinations keeps GitHub repos via inferred DR and deduplicates tracked PR repos', () => {
+test('filterDestinations excludes unknown DR and still deduplicates when using a declared score', () => {
   const res = filterDestinations(SAMPLE_DESTINATIONS, {
     brandProfile: brandsMap['acme-saas'],
     trackedRecords: [{ url: 'https://saashub.com/submit', status: 'submitted' }],
@@ -100,10 +100,13 @@ test('filterDestinations keeps GitHub repos via inferred DR and deduplicates tra
     freeOnly: true,
     limit: 10,
   });
-  assert.equal(res.length, 1);
-  assert.equal(res[0].slug, 'gh-awesome');
+  assert.equal(res.length, 0);
+  const measured=SAMPLE_DESTINATIONS.map(d=>d.slug==='gh-awesome'?{...d,domain_rating:67,pricing:'free'}:d);
+  const visible=filterDestinations(measured,{minDr:60,freeOnly:true});
+  assert.ok(visible.some(r=>r.slug==='gh-awesome'));
 
-  const dedup = filterDestinations(SAMPLE_DESTINATIONS, {
+
+  const dedup = filterDestinations(measured, {
     brandProfile: brandsMap['acme-saas'],
     trackedRecords: [{ url: 'https://github.com/example/awesome-devtools/pull/12', status: 'submitted' }],
     minDr: 60,
@@ -149,7 +152,7 @@ test('parseCompetitorCsv extracts unique referring domains from CSV exports', ()
   assert.equal(rows[1].domain_rating, 75);
 });
 
-test('formatTrackerMarkdown includes 50 RD milestone and sorts published/pending by DR descending', () => {
+test('formatTrackerMarkdown labels tracker claims separately and sorts published/pending by DR descending', () => {
   const records = [
     { url: 'https://dev.to/acme/post', name: 'DEV.to Guide', status: 'published', type: 'community', domain_rating: 91, target_url: 'https://acmesaas.example.com', anchor: 'Acme SaaS' },
     { url: 'https://github.com/org/awesome-dev/pull/10', name: 'awesome-dev#10', status: 'published', type: 'github', domain_rating: 96, target_url: 'https://acmesaas.example.com/tools', anchor: 'Acme SaaS Tools' },
@@ -157,8 +160,8 @@ test('formatTrackerMarkdown includes 50 RD milestone and sorts published/pending
     { url: 'https://github.com/org/awesome-cli/pull/5', name: 'awesome-cli#5', status: 'submitted', type: 'github', domain_rating: 96, target_url: 'https://acmesaas.example.com', anchor: 'Acme SaaS' },
   ];
   const md = formatTrackerMarkdown(records, brandsMap['acme-saas'], { brandSlug: 'acme-saas', generatedAt: '2026-12-07T00:00:00Z' });
-  assert.match(md, /50 RD Milestone\*\*: 2\/50 Referring Domains \(4%\)/);
-  assert.match(md, /## Published \(2\)/);
+  assert.match(md, /Publication claims\*\* 2 distinct hosts/);
+  assert.match(md, /## Marked published, pending verification \(2\)/);
   assert.match(md, /## Pending \/ In-Review \(2\)/);
   assert.ok(md.indexOf('awesome-dev#10') < md.indexOf('DEV.to Guide'), 'published rows should be sorted by DR descending');
   assert.ok(md.indexOf('awesome-cli#5') < md.indexOf('SaaSHub'), 'pending rows should be sorted by DR descending');
@@ -206,7 +209,7 @@ test('CLI export-md exports tracker JSON into Markdown progress table', () => {
       encoding: 'utf8',
     });
     assert.match(md, /# Backlink Progress Report - Acme SaaS \(acmesaas\.example\.com\)/);
-    assert.match(md, /50 RD Milestone\*\*: 1\/50 Referring Domains \(2%\)/);
+    assert.match(md, /Publication claims\*\* 1 distinct hosts/);
     assert.match(md, /\| 91 \| DEV\.to \|/);
     assert.match(md, /\| 96 \| org\/list#1 \|/);
   } finally {

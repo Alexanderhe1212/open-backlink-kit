@@ -1,3 +1,6 @@
+import { evidenceNote, displayLabel, displayReason, reviewFor, jobTitle } from './page-evidence.js';
+import { collectInPageSnapshot, robotResponseStatus } from './public-capture.js';
+export { collectInPageSnapshot };
 /**
  * SEO & GEO One-Click Auditor (Manifest V3 Popup)
  * Maintained by BuyerNova (https://buyernova.com/tools) | MIT License
@@ -20,6 +23,7 @@ import {
 } from './seo-geo-fixes.js';
 import {
   aggregateSiteAudit,
+  coverageNote,
   buildLlmsTxt,
   buildPlainLanguageSitePlan,
   extractSameOriginLinks,
@@ -53,6 +57,8 @@ export function auditPageSnapshot(snapshot) {
     robotsTxtStatus: snapshot?.robotsTxtStatus !== undefined ? Number(snapshot.robotsTxtStatus) : 200,
     xRobotsTag: snapshot?.xRobotsTag || '',
     rawFetchFailed: Boolean(snapshot?.rawFetchFailed),
+    captureReason: snapshot?.usedSessionAuthFallback ? 'session_response' : snapshot?.captureReason,
+    truncated: Boolean(snapshot?.truncated),
     domStats: snapshot?.domStats || null,
     ttfbMs: snapshot?.ttfbMs ?? null,
   });
@@ -64,170 +70,6 @@ function normalizeHost(rawUrl) {
   } catch {
     return '';
   }
-}
-
-/**
- * Self-contained function serialized and injected into the active tab via chrome.scripting.
- * Uses unauthenticated fetch (`credentials: 'omit'`) with active streaming body cap and timeout
- * so results reflect what search/AI crawlers receive and never stall on streaming responses.
- */
-export async function collectInPageSnapshot() {
-  const countDomWords = (txt) => {
-    const clean = String(txt || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return 0;
-    let cjk = 0;
-    let nonCjk = '';
-    for (const ch of clean) {
-      const cp = ch.codePointAt(0) || 0;
-      if (
-        (cp >= 0x2e80 && cp <= 0x9fff) ||
-        (cp >= 0xf900 && cp <= 0xfaff) ||
-        (cp >= 0xff01 && cp <= 0xff60) ||
-        (cp >= 0xac00 && cp <= 0xd7af) ||
-        (cp >= 0x3040 && cp <= 0x30ff)
-      ) {
-        cjk++;
-        nonCjk += ' ';
-      } else {
-        nonCjk += ch;
-      }
-    }
-    const m = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
-    return (m ? m.length : 0) + cjk;
-  };
-
-  const readStreamCapped = async (res, maxBytes) => {
-    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
-    if (!reader) {
-      const t = await res.text();
-      return t.slice(0, maxBytes);
-    }
-    const chunks = [];
-    let total = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        break;
-      }
-      chunks.push(value);
-    }
-    const merged = new Uint8Array(chunks.reduce((acc, c) => acc + c.byteLength, 0));
-    let offset = 0;
-    for (const c of chunks) {
-      merged.set(c, offset);
-      offset += c.byteLength;
-    }
-    return new TextDecoder('utf-8').decode(merged);
-  };
-
-  const canonicalEl = document.querySelector('head link[rel~="canonical"]');
-  const domStats = {
-    domTitle: document.title || '',
-    domH1Count: document.querySelectorAll('h1').length,
-    domWords: countDomWords(document.body ? document.body.innerText : ''),
-    domTableCount: document.querySelectorAll('table').length,
-    domJsonLdCount: document.querySelectorAll('script[type="application/ld+json"]').length,
-    domCanonical: canonicalEl ? String(canonicalEl.getAttribute('href') || '').trim() : '',
-  };
-
-  let ttfbMs = null;
-  try {
-    const navEntries = performance.getEntriesByType('navigation');
-    const nav = navEntries && navEntries[0];
-    if (nav && Number.isFinite(nav.responseStart) && Number.isFinite(nav.requestStart) && nav.responseStart >= nav.requestStart) {
-      ttfbMs = Math.round(nav.responseStart - nav.requestStart);
-    }
-  } catch {
-    ttfbMs = null;
-  }
-
-  let rawHtml = '';
-  let status = 0;
-  let reachable = false;
-  let contentType = '';
-  let xRobotsTag = '';
-  let rawFetchFailed = false;
-  let usedSessionAuthFallback = false;
-
-  if (/^https?:$/i.test(location.protocol)) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 6000);
-    try {
-      let res = await fetch(location.href, {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: ctrl.signal,
-        headers: { Accept: 'text/html,application/xhtml+xml' },
-      });
-      if (res.status === 401 || res.status === 403) {
-        res = await fetch(location.href, {
-          method: 'GET',
-          cache: 'no-store',
-          credentials: 'same-origin',
-          signal: ctrl.signal,
-          headers: { Accept: 'text/html,application/xhtml+xml' },
-        });
-        usedSessionAuthFallback = true;
-      }
-      status = res.status;
-      reachable = res.status >= 200 && res.status < 300;
-      contentType = res.headers.get('content-type') || '';
-      xRobotsTag = res.headers.get('x-robots-tag') || '';
-      rawHtml = await readStreamCapped(res, 2 * 1024 * 1024);
-    } catch {
-      rawFetchFailed = true;
-      status = 0;
-      reachable = false;
-      rawHtml = '';
-    } finally {
-      clearTimeout(timer);
-    }
-  } else {
-    rawFetchFailed = true;
-  }
-
-  let robotsTxt = '';
-  let robotsTxtStatus = 404;
-  if (/^https?:$/i.test(location.protocol) && !rawFetchFailed) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2500);
-    try {
-      const robUrl = new URL('/robots.txt', location.origin).href;
-      const robRes = await fetch(robUrl, {
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: ctrl.signal,
-      });
-      robotsTxtStatus = robRes.status;
-      if (robRes.ok) {
-        robotsTxt = await readStreamCapped(robRes, 256 * 1024);
-      }
-    } catch {
-      robotsTxt = '';
-      robotsTxtStatus = 0;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  return {
-    url: location.href,
-    rawHtml,
-    status,
-    reachable,
-    contentType,
-    xRobotsTag,
-    robotsTxt,
-    robotsTxtStatus,
-    rawFetchFailed,
-    usedSessionAuthFallback,
-    domStats,
-    ttfbMs,
-  };
 }
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -245,7 +87,7 @@ function truncateText(str, maxChars) {
   return s.length <= maxChars ? s : `${s.slice(0, Math.max(0, maxChars - 3))}...`;
 }
 
-function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
+function renderScorecardPngDataUrl(report) {
   const width = 1080;
   const height = 1350;
   const canvas = document.createElement('canvas');
@@ -290,13 +132,11 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
 
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  let ssrLine = `SSR Static HTML Verified (${report.staticWords} static words vs ${report.domWords} DOM words)`;
+  let ssrLine = `Public HTML sample (${report.staticWords} static words vs ${report.domWords} DOM words)`;
   if (report.rawFetchFailed) {
     ssrLine = 'Raw HTTP Fetch Unavailable (Static checks unverified)';
   } else if (report.csrRisk) {
     ssrLine = `CSR Hydration Gap Detected (${report.staticWords} static vs ${report.domWords} DOM words)`;
-  } else if (usedSessionAuthFallback) {
-    ssrLine = `Authenticated Session HTML (${report.staticWords} static words; public bots see 401/403)`;
   }
   ctx.fillText(ssrLine, 76, 176);
 
@@ -348,7 +188,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#06111C';
     ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(isPass ? 'PASS' : 'FAIL', 102, y + 39);
+    ctx.fillText(c.state==='unknown'?'?':isPass?'PASS':'FAIL', 102, y + 39);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#F8FAFC';
@@ -388,7 +228,7 @@ function renderScorecardPngDataUrl(report, usedSessionAuthFallback = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Audited with open-backlink-kit v3.3 · Free tools at buyernova.com/tools', 540, 1300);
+  ctx.fillText('Audited with open-backlink-kit v3.4 · Free tools at buyernova.com/tools', 540, 1300);
 
   return canvas.toDataURL('image/png');
 }
@@ -423,13 +263,10 @@ function initPopupUi() {
   const rerunBtn = document.getElementById('rerun-btn');
 
   let latestReport = null;
-  let latestAuthFallback = false;
-  let uiLang = 'en';
+  let uiLang = /^zh/i.test(navigator.language || '')?'zh':'en';
   try {
     const savedLang = localStorage.getItem('obk_lang');
     if (savedLang === 'zh' || savedLang === 'en') uiLang = savedLang;
-    const savedGoal = localStorage.getItem('obk_goal');
-    if (savedGoal && businessGoalInput) businessGoalInput.value = savedGoal;
     const savedLimit = localStorage.getItem('obk_site_limit');
     if (savedLimit && siteLimitSelect && ['10', '25', '50', '100'].includes(savedLimit)) {
       siteLimitSelect.value = savedLimit;
@@ -441,12 +278,12 @@ function initPopupUi() {
   const UI_STRINGS = {
     en: {
       toggleLang: '中文',
-      scanSite: '🌐 Scan Site',
+      scanSite: 'Scan Site',
       scanningSite: 'Scanning...',
       rerun: 'Re-scan',
-      copyPrompt: '✨ Copy AI Fix Prompt',
-      downloadFixPrompt: '📥 Download fix-prompt.txt',
-      growthPlan: '🚀 30d AI Growth Plan',
+      copyPrompt: 'Copy AI Fix Prompt',
+      downloadFixPrompt: 'Download fix-prompt.txt',
+      growthPlan: '30d AI Growth Plan',
       fixPack: 'Fix Pack (.md)',
       cardPng: 'Card (PNG)',
       fixCode: 'Fix Code',
@@ -457,15 +294,15 @@ function initPopupUi() {
     },
     zh: {
       toggleLang: 'EN',
-      scanSite: '🌐 扫描全站',
+      scanSite: '抽查全站',
       scanningSite: '扫描中...',
       rerun: '重新体检',
-      copyPrompt: '✨ 复制 AI 修复提示词',
-      downloadFixPrompt: '📥 下载 fix-prompt.txt',
-      growthPlan: '🚀 30天AI增长方案',
+      copyPrompt: '复制 AI 修复提示词',
+      downloadFixPrompt: '下载 fix-prompt.txt',
+      growthPlan: '30天AI增长方案',
       fixPack: '修复包 (.md)',
       cardPng: '体检卡 (PNG)',
-      fixCode: '修复代码',
+      fixCode: '查看示例',
       hide: '收起',
       copyCode: '复制代码',
       copied: '已复制!',
@@ -473,8 +310,170 @@ function initPopupUi() {
     },
   };
 
+  const app = document.querySelector('.app');
+  const $ = id=>document.getElementById(id);
+  const switchers=Array.from(document.querySelectorAll('[data-switch]'));
+  const compare=$('compare-panel');
+  const study=$('study-panel');
+  const labels={
+    en:['Review','13 checks','Compare','Export','Site'],
+    zh:['证据','13 项检查','对照','导出','全站'],
+  };
+  const modes=['review','checks','compare','export','site'];
+  const say=(en,zh)=>uiLang==='zh'?zh:en;
+  const el=(name,text,cls='')=>{
+    const element=document.createElement(name);
+    if (text) element.textContent=text;
+    if (cls) element.className=cls;
+    return element;
+  };
+  function show(mode) {
+    app.dataset.view=mode;
+    for (const b of switchers) b.setAttribute('aria-pressed',String(b.dataset.switch===mode));
+  }
+  for (const b of switchers) b.addEventListener('click',()=>show(b.dataset.switch));
+  function reviewLink(parent,report,id,label){
+    const b=el('button',label,'proof-link');
+    b.type='button';
+    b.addEventListener('click',()=>{
+      show('checks');
+      const d=$('observed-'+id);
+      if(d){d.open=true;d.querySelector('summary')?.focus();d.scrollIntoView({block:'nearest'});}
+    });
+    parent.append(b);
+  }
+  function reviewPanel(report) {
+    study.replaceChildren();
+    const a=report.answers;
+    const note=el('p',evidenceNote(report,uiLang),'proof-note');
+    if (a) {
+      const list=el('div','','proof-grid');
+      for (const [label,value,id] of [
+        [say('Opening words','开篇字数'),a.opening.foundH1?String(a.opening.words):'?', 'answer_first_intro'],
+        [say('FAQ text matches','问答原文匹配'),a.faq.total?a.faq.matched+'/'+a.faq.total:say('None','无标记'), 'schema_json_ld'],
+        [say('Source / DOM H1','源码与页面 H1'),report.parity.h1.raw+' / '+(report.parity.available?report.parity.h1.dom:'?'),'single_h1'],
+      ]) {
+        const box=el('div','','proof-item');
+        box.append(el('strong',value));
+        reviewLink(box,report,id,label);
+        list.append(box);
+      }
+      study.append(list);
+      if (a.faq.review) study.append(el('p',say('Review FAQ items ','复核问答条目 ')+a.faq.mismatched.slice(0,8).map(i=>i.item).join(', '),'review-hold'));
+    }
+    study.append(note);
+    if (report.reviewGate.holds.includes('canonical_conflict')) {
+      reviewLink(study,report,'canonical_tag',say('Review canonical conflict','查看规范网址冲突'));
+    }
+    if (report.unknownCount) reviewLink(study,report,report.capture.reason?'http_status':'ai_crawler_robots',say('Review missing evidence','定位缺失证据'));
+    if (report.scoreStatus!=='unknown') {
+      study.append(el('p',say('Answer first. Show constraints, the original source, uncertainty and a next step.',
+        '先回答问题，再给出适用条件、原始依据、未确认项和下一步。'),'proof-caption'));
+    }
+  }
+  function checkDetails(c,report){
+    const review=reviewFor(c.id,uiLang);
+    const d=el('details','','signal-proof');
+    d.id='observed-'+c.id;
+    d.append(el('summary',say('Evidence and retest','证据与复测')+' · '+review.where));
+    const model=c.id==='canonical_tag'?report.metadata.canonical:c.id==='title_length'?report.metadata.title:
+      c.id==='single_h1'?report.metadata.h1:c.id==='schema_json_ld'?report.metadata.schemaTypes.join(', '):'';
+    if (model) d.append(el('p',String(model).slice(0,200),'proof-observed'));
+    if (c.id==='schema_json_ld' && report.answers?.faq.review) {
+      d.append(el('p',report.answers.faq.mismatched.slice(0,8).map(i=>'#'+i.item+' '+displayReason(i.reason,uiLang)).join(' · ')));
+    }
+    for (const key of ['impact','limit','change','retest','rollback']) {
+      if (c.state==='unknown' && key==='change') continue;
+      const names={impact:['Impact','影响'],limit:['Limit','限制'],change:['Option','可选修改'],retest:['Retest','复测'],rollback:['Undo','撤回']};
+      const line=el('p');
+      line.append(el('strong',say(...names[key])+'  '),document.createTextNode(review[key]));
+      d.append(line);
+    }
+    if (/^https:\/\//.test(c.standardUrl)) {
+      const link=el('a',say('Open source guidance','打开规则来源'),'proof-link');
+      link.target='_blank';link.rel='noopener noreferrer';link.href=c.standardUrl;
+      d.append(link);
+    }
+    return d;
+  }
+  // Saving is explicit. A digest keys this device's local baseline. No URL, HTML or goal is saved.
+  let comparisonGeneration=0;
+  let undoRecord=null;
+  async function comparison(report) {
+    const seq=++comparisonGeneration;
+    compare.replaceChildren();
+    deltaBadgeEl.classList.add('hidden');
+    const note=text=>compare.append(el('p',text,'proof-note'));
+    const buttons=el('div','','compare-actions');
+    const action=(label,task)=>{
+      const button=el('button',label,'secondary-btn');
+      button.type='button';
+      button.addEventListener('click',()=>{
+        if (latestReport!==report||seq!==comparisonGeneration) return;
+        try {task();comparison(report);} catch {note(say('Storage unavailable.','本地存储不可用。'));}
+      });
+      buttons.append(button);
+    };
+    try {
+      if (localStorage.getItem('obk_score_history_v1') || localStorage.getItem('obk_goal')) {
+        action(say('Clear v3.3 history & goal','清除旧版记录及目标'),()=>{
+          if (confirm(say('Remove legacy scores and saved goal?','删除旧版分数和目标记录？'))) {
+            localStorage.removeItem('obk_score_history_v1');localStorage.removeItem('obk_goal');
+          }
+        });
+      }
+      note(say('Only the score, rule outcomes, date and a page digest are saved on this device.',
+        '仅在本机保存分数、各项结果、日期和页面摘要值。'));
+      if(!report || report.scoreStatus!=='measured' || report.target.includes('?')) {
+        note(say('A complete public URL without query parameters is required to compare versions.','请打开不带查询参数、证据完整的公开页面再保存对照。'));
+        compare.append(buttons);
+        return;
+      }
+      const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(report.target));
+      if (seq!==comparisonGeneration || latestReport!==report) return;
+      const key='obk_compare_v34_'+Array.from(new Uint8Array(raw),b=>b.toString(16).padStart(2,'0')).join('');
+      const stored=localStorage.getItem(key);
+      const prev=stored && JSON.parse(stored);
+      const state=report.checks.map(c=>c.state);
+      if (prev && Number.isFinite(prev.score) && Array.isArray(prev.state)) {
+        const diff=report.score-prev.score;
+        const text=prev.date+'   ·   '+prev.score+' → '+report.score+'  ('+(diff>0?'+':'')+diff+')';
+        deltaBadgeEl.textContent=text;
+        deltaBadgeEl.className='hydration-badge hydration-ok';
+        compare.append(el('strong',text,'compare-score'));
+        const changes=report.checks.filter((c,i)=>prev.state[i]!==state[i]);
+        for(const c of changes) reviewLink(compare,report,c.id,displayLabel(c,uiLang)+' · '+say(c.state,{pass:'通过',unknown:'待核',fail:'复核'}[c.state]));
+        if (!changes.length) note(say('No signal changed since this baseline.','与对照版本相比，各项结果没有变化。'));
+      } else note(say('No baseline saved for this page.','本页还没有已保存的对照。'));
+      const update=value=>{
+        if (localStorage.getItem(key)!==stored) throw Error('Updated in another tab');
+        if (value==null) localStorage.removeItem(key);else localStorage.setItem(key,value);
+        undoRecord={key,before:stored,after:value};
+      };
+      action(stored?say('Replace baseline','更新对照'):say('Save baseline','保存对照'),()=>{
+        update(JSON.stringify({date:report.auditedAt.slice(0,10),score:report.score,state}));
+      });
+      if (stored) action(say('Clear baseline','清除对照'),()=>update(null));
+      if (undoRecord?.key===key && stored===undoRecord.after) action(say('Undo','撤回'),()=>{
+        update(undoRecord.before);undoRecord=null;
+      });
+      note(say('A score change is a diagnostic. Verify outcomes with the same period, market and control page.',
+        '分数反映技术变化。用相同时段、市场和对照页验证实际效果。'));
+    } catch {note(say('Local storage is unavailable.','本地存储不可用。'));}
+    compare.append(buttons);
+  }
+
   function applyUiLanguage() {
     const t = UI_STRINGS[uiLang];
+    document.documentElement.lang=uiLang==='zh'?'zh-CN':'en';
+    document.querySelector('.brand-title').textContent=say('Page audit','页面诊断');
+    $('site-hint').textContent=say('Use Scan Site to check a sample of public pages on this origin.','点击顶部的抽查全站，抽查当前站点的公开页面。');
+    $('export-hint').textContent=say('Local drafts only. Review all facts before sharing. The optional goal stays in this popup.',
+      '文件只在本地生成。分享前逐项核实，选填内容仅在本次弹窗内生效。');
+    for (const b of switchers) b.textContent=labels[uiLang][modes.indexOf(b.dataset.switch)];
+    const footer=document.querySelectorAll('footer .footer-link');
+    if (footer[0]) footer[0].textContent=say('Domain & SPF/DMARC tools','域名与邮件检查工具');
+    if (footer[1]) footer[1].textContent=say('BuyerNova local CRM →','BuyerNova 本地客户管理 →');
     if (langToggleBtn) langToggleBtn.textContent = t.toggleLang;
     if (scanSiteBtn) scanSiteBtn.textContent = t.scanSite;
     if (rerunBtn) rerunBtn.textContent = t.rerun;
@@ -499,20 +498,20 @@ function initPopupUi() {
     }
   }
 
-  function renderReport(report, usedSessionAuthFallback) {
+  function renderReport(report) {
     latestReport = report;
-    latestAuthFallback = Boolean(usedSessionAuthFallback);
+    $('site-hint').classList.toggle('hidden',!sitePanelEl.classList.contains('hidden'));
     targetUrlEl.textContent = report.displayTarget || sanitizeUrlForDisplay(report.target);
     summaryLineEl.textContent = report.blockerFailedCount > 0
       ? (uiLang === 'zh'
-        ? `通过 ${report.passedCount}/${report.totalChecks} · ⚠️ ${report.blockerFailedCount} 项收录红线失败`
-        : `Passed ${report.passedCount}/${report.totalChecks} · ${report.blockerFailedCount} Indexing Blocker(s)`)
+        ? `通过 ${report.passedCount}/${report.totalChecks} · ${report.blockerFailedCount} 项技术问题待核`
+        : `Passed ${report.passedCount}/${report.totalChecks} · ${report.blockerFailedCount} technical checks to review`)
       : (uiLang === 'zh'
-        ? `通过 ${report.passedCount}/${report.totalChecks} 项官方信号 (等级 ${report.grade})`
+        ? `通过 ${report.passedCount}/${report.totalChecks} 项页面检查 (等级 ${report.grade})`
         : `Passed ${report.passedCount}/${report.totalChecks} signals (Grade ${report.grade})`);
 
     scoreValueEl.textContent = String(report.score);
-    scoreSubEl.textContent = `GRADE ${report.grade}`;
+    scoreSubEl.textContent = say('GRADE ','等级 ')+report.grade;
     scoreBoxEl.className = `score-box ${
       report.score >= 80 ? 'score-green' : (report.score >= 55 ? 'score-amber' : 'score-red')
     }`;
@@ -524,7 +523,7 @@ function initPopupUi() {
       const aiSc = Number.isFinite(report.aiVisibilityScore) ? report.aiVisibilityScore : report.score;
       seoHealthPillEl.textContent = `SEO ${seoSc}/100`;
       seoHealthPillEl.className = pillClass(seoSc);
-      aiVisibilityPillEl.textContent = `AI ${aiSc}/100`;
+      aiVisibilityPillEl.textContent = `GEO ${aiSc}/100`;
       aiVisibilityPillEl.className = pillClass(aiSc);
       if (ttfbPillEl) {
         const ttfb = report.edgeSignals?.ttfb;
@@ -543,18 +542,15 @@ function initPopupUi() {
     hydrationBadgeEl.classList.remove('hidden', 'hydration-ok', 'hydration-warn');
     if (report.rawFetchFailed) {
       hydrationBadgeEl.classList.add('hydration-warn');
-      hydrationBadgeEl.textContent = 'Raw HTTP fetch unavailable (static checks marked unverified)';
-    } else if (usedSessionAuthFallback) {
-      hydrationBadgeEl.classList.add('hydration-warn');
-      hydrationBadgeEl.textContent = 'Auth-gated page (public crawlers see 401/403; audited with session cookies)';
+      hydrationBadgeEl.textContent = say('Source unavailable. Static checks pending.','源码暂时不可查，静态检查待核。');
     } else if (report.parity?.csrStarvation || report.csrRisk) {
       hydrationBadgeEl.classList.add('hydration-warn');
       const pct = report.parity ? ` (${report.parity.wordParityPct}% parity)` : '';
-      hydrationBadgeEl.textContent = `CSR Parity Risk: ${report.staticWords} raw vs ${report.domWords} DOM words${pct}`;
+      hydrationBadgeEl.textContent = say('Review source and DOM · ','复核源码与渲染页 · ')+report.staticWords+' / '+(report.parity?.available?report.domWords:'?')+say(' words',' 字词');
     } else {
       hydrationBadgeEl.classList.add('hydration-ok');
       const pct = report.parity ? ` · ${report.parity.wordParityPct}% parity` : '';
-      hydrationBadgeEl.textContent = `Raw vs DOM Verified: ${report.staticWords}/${report.domWords} words${pct}`;
+      hydrationBadgeEl.textContent = say('Source / DOM · ','源码与渲染页 · ')+report.staticWords+' / '+(report.parity?.available?report.domWords:'?')+say(' words',' 字词');
     }
 
     if (edgeBadgeEl) {
@@ -563,14 +559,14 @@ function initPopupUi() {
         edgeAlerts.push(uiLang === 'zh' ? 'Cloudflare 邮箱混淆 (/cdn-cgi/)' : 'CF Email Obfuscation (/cdn-cgi/)');
       }
       if (report.edgeSignals?.ttfb?.overAiCliff) {
-        edgeAlerts.push(`TTFB ${report.edgeSignals.ttfb.ms}ms >= 1800ms AI Cliff`);
+        edgeAlerts.push(say('Repeat TTFB sample','复测首字节耗时')+' '+report.edgeSignals.ttfb.ms+' ms');
       }
       if (report.edgeSignals?.snippetControls?.hasNosnippet || report.edgeSignals?.snippetControls?.hasMaxSnippetZero) {
-        edgeAlerts.push('nosnippet active');
+        edgeAlerts.push(say('Snippet policy','核对摘要策略'));
       }
       if (edgeAlerts.length > 0) {
         edgeBadgeEl.classList.remove('hidden');
-        edgeBadgeEl.textContent = `Edge/AI Alert: ${edgeAlerts.join(' | ')}`;
+        edgeBadgeEl.textContent = edgeAlerts.join(' · ');
       } else {
         edgeBadgeEl.classList.add('hidden');
       }
@@ -584,8 +580,8 @@ function initPopupUi() {
         const jHead = document.createElement('div');
         jHead.className = 'jobs-panel-head';
         jHead.textContent = uiLang === 'zh'
-          ? `🎯 优先级修复任务 (${jobs.length} 项 · 按业务影响排序)`
-          : `🎯 Prioritized Impact Jobs (${jobs.length} · ranked by impact)`;
+          ? `优先复核 (${jobs.length} 项 · 按规则估算排序)`
+          : `Review first (${jobs.length} · estimated priority)`;
         jobsPanelEl.appendChild(jHead);
         for (const j of jobs.slice(0, 3)) {
           const item = document.createElement('div');
@@ -593,10 +589,23 @@ function initPopupUi() {
           const pill = document.createElement('span');
           pill.className = `job-id-pill ${j.severity === 'critical' ? 'job-sev-critical' : (j.severity === 'high' ? 'job-sev-high' : '')}`;
           pill.textContent = j.id;
-          const title = document.createElement('span');
-          title.textContent = j.title;
           item.appendChild(pill);
-          item.appendChild(title);
+          const label=jobTitle(j,uiLang);
+          if (j.checkIds?.length) {
+            for (const id of j.checkIds) {
+              const check=report.checks.find(c=>c.id===id);
+              if (!check) continue;
+              reviewLink(item,report,id,j.checkIds.length===1?label:displayLabel(check,uiLang));
+            }
+          } else {
+            const details=el('details');
+            details.append(el('summary',label));
+            const hint=j.key==='ttfb_ai_cliff'
+              ? '一次请求不足以代表性能。按相同设备和网络重复采样，比较中位数与波动范围。'
+              : '保留邮箱保护，用开启和关闭脚本的两种环境分别核实公开联系入口。';
+            details.append(el('p',say(j.doneWhen,hint)));
+            item.append(details);
+          }
           jobsPanelEl.appendChild(item);
         }
       } else {
@@ -604,54 +613,31 @@ function initPopupUi() {
       }
     }
 
-    if (deltaBadgeEl && report.target && /^https?:\/\//i.test(report.target)) {
-      try {
-        const histKey = 'obk_score_history_v1';
-        const hist = JSON.parse(localStorage.getItem(histKey) || '{}');
-        const cleanKey = report.displayTarget || report.target;
-        const prev = hist[cleanKey];
-        if (prev && Number.isFinite(prev.firstScore)) {
-          const diff = report.score - prev.firstScore;
-          if (diff > 0) {
-            deltaBadgeEl.className = 'hydration-badge hydration-ok';
-            deltaBadgeEl.textContent = uiLang === 'zh'
-              ? `🎉 整改生效：+${diff} 分 (${prev.firstScore} → ${report.score})`
-              : `🎉 Improved +${diff} pts (${prev.firstScore} -> ${report.score})`;
-          } else if (diff < 0) {
-            deltaBadgeEl.className = 'hydration-badge hydration-warn';
-            deltaBadgeEl.textContent = uiLang === 'zh'
-              ? `⚠️ 较首次下降 ${diff} 分 (${prev.firstScore} → ${report.score})`
-              : `Score ${diff} pts vs baseline (${prev.firstScore} -> ${report.score})`;
-          } else {
-            deltaBadgeEl.className = 'hydration-badge hydration-ok';
-            deltaBadgeEl.textContent = uiLang === 'zh'
-              ? `📌 已存基线 ${prev.firstScore} 分 · 修复后点重新体检看提升`
-              : `Baseline ${prev.firstScore}/100 saved · fix & re-scan to track delta`;
-          }
-          prev.lastScore = report.score;
-          prev.lastAt = new Date().toISOString();
-        } else {
-          hist[cleanKey] = { firstScore: report.score, lastScore: report.score, firstAt: new Date().toISOString() };
-          const keys = Object.keys(hist);
-          if (keys.length > 100) delete hist[keys[0]];
-          deltaBadgeEl.className = 'hydration-badge hydration-ok';
-          deltaBadgeEl.textContent = uiLang === 'zh'
-            ? `📌 已记录首次基线 ${report.score} 分 · 整改后点重新体检对比提升`
-            : `Baseline ${report.score}/100 saved · fix & re-scan to see progress`;
-        }
-        localStorage.setItem(histKey, JSON.stringify(hist));
-      } catch {
-        deltaBadgeEl.classList.add('hidden');
-      }
+    reviewPanel(report);
+    comparison(report);
+    if(report.scoreStatus==='unknown') {
+      scoreValueEl.textContent='?';
+      scoreBoxEl.className='score-box score-neutral';
+      scoreSubEl.textContent=say('UNKNOWN','数据不足');
+      summaryLineEl.textContent=say('No complete public response','没有可核验的完整页面');
+      dualScoresRowEl.classList.add('hidden');
+      hydrationBadgeEl.textContent=displayReason(report.capture.reason,uiLang);
+    } else if (report.scoreStatus==='partial'){
+      scoreValueEl.textContent='?';
+      dualScoresRowEl.classList.add('hidden');
+      scoreSubEl.textContent=say('PARTIAL','部分可查');
+      scoreBoxEl.className='score-box score-neutral';
+      summaryLineEl.textContent=say('Unverified checks ','未核实项目 ')+report.unknownCount+' / '+report.totalChecks;
     }
-
+    downloadBtn.disabled=report.scoreStatus!=='measured';
     if (contextBarEl) contextBarEl.classList.remove('hidden');
     toolbarEl.classList.remove('hidden');
     checksListEl.textContent = '';
 
-    for (const c of report.checks) {
+    const order={fail:0,unknown:1,pass:2};
+    for (const c of [...report.checks].sort((a,b)=>order[a.state]-order[b.state])) {
       const row = document.createElement('div');
-      row.className = `check-row ${c.passed ? 'check-pass' : 'check-fail'}`;
+      row.className='check-row check-'+c.state;
 
       const top = document.createElement('div');
       top.className = 'check-top';
@@ -660,25 +646,30 @@ function initPopupUi() {
       titleWrap.className = 'check-title-wrap';
 
       const pill = document.createElement('span');
-      pill.className = `status-pill ${c.passed ? 'pill-pass' : 'pill-fail'}`;
-      pill.textContent = c.passed ? 'PASS' : 'FAIL';
+      pill.className='status-pill pill-'+c.state;
+      pill.textContent = c.state==='unknown'?say('CHECK','待核'):c.passed?say('PASS','通过'):say('REVIEW','复核');
 
       const label = document.createElement('span');
       label.className = 'check-label';
-      label.textContent = `#${String(c.number).padStart(2, '0')} ${c.label}`;
+      label.textContent = `#${String(c.number).padStart(2, '0')} ${displayLabel(c,uiLang)}`;
 
       titleWrap.appendChild(pill);
       titleWrap.appendChild(label);
 
       const val = document.createElement('span');
       val.className = 'check-value';
-      val.textContent = c.value;
+      val.textContent = uiLang==='zh' ? String(c.value)
+        .replace(/unverified/ig,'待核').replace(/not found/ig,'未找到').replace(/missing/ig,'缺失')
+        .replace(/weighted chars?/ig,'加权字符').replace(/chars?/ig,'字符').replace(/words?/ig,'字词')
+        .replace(/bots allowed/ig,'个爬虫可访问').replace(/no images/ig,'无图片')
+        .replace(/\bvalid\b/ig,'有效').replace(/\binternal\b/ig,'站内').replace(/\bexternal\b/ig,'站外') : c.value;
 
       top.appendChild(titleWrap);
       top.appendChild(val);
       row.appendChild(top);
 
-      if (!c.passed) {
+      row.append(checkDetails(c,report));
+      if (c.state==='fail') {
         const snippet = buildCheckFixSnippet(c, report);
         const fixRow = document.createElement('div');
         fixRow.className = 'check-fix-row';
@@ -686,9 +677,9 @@ function initPopupUi() {
         const fixTxt = document.createElement('div');
         fixTxt.className = 'check-fix-text';
         const tierPrefix = c.tier === 'blocker'
-          ? (uiLang === 'zh' ? '[收录红线] ' : '[BLOCKER] ')
+          ? (uiLang === 'zh' ? '[技术复核] ' : '[TECHNICAL] ')
           : '[GEO] ';
-        fixTxt.textContent = `${tierPrefix}${c.fix} (${c.standard || 'Google & Bing Official'})`;
+        fixTxt.textContent = tierPrefix+reviewFor(c.id,uiLang).change;
 
         const drawer = document.createElement('div');
         drawer.className = 'fix-drawer hidden';
@@ -696,7 +687,7 @@ function initPopupUi() {
         const drawerHead = document.createElement('div');
         drawerHead.className = 'fix-drawer-head';
         const howTo = document.createElement('span');
-        howTo.textContent = snippet.howToApply;
+        howTo.textContent = say(snippet.howToApply,reviewFor(c.id,uiLang).retest);
         const copyCodeBtn = document.createElement('button');
         copyCodeBtn.type = 'button';
         copyCodeBtn.className = 'copy-fix-btn';
@@ -734,6 +725,11 @@ function initPopupUi() {
   }
 
   function renderError(message) {
+    latestReport=null;
+    show('checks');
+    study.textContent=message;
+    compare.replaceChildren();
+    deltaBadgeEl.classList.add('hidden');
     if (contextBarEl) contextBarEl.classList.add('hidden');
     if (dualScoresRowEl) dualScoresRowEl.classList.add('hidden');
     if (edgeBadgeEl) edgeBadgeEl.classList.add('hidden');
@@ -752,6 +748,16 @@ function initPopupUi() {
   }
 
   async function runActiveTabAudit() {
+    latestReport=null;
+    rerunBtn.disabled=true;
+    scanSiteBtn.disabled=true;
+    toolbarEl.classList.add('hidden');
+    contextBarEl.classList.add('hidden');
+    deltaBadgeEl.classList.add('hidden');
+    compare.replaceChildren();
+    study.replaceChildren();
+    jobsPanelEl.classList.add('hidden');
+    show('checks');
     checksListEl.textContent = '';
     const loading = document.createElement('div');
     loading.className = 'state-msg';
@@ -781,15 +787,19 @@ function initPopupUi() {
         return;
       }
       const report = auditPageSnapshot(snapshot);
-      renderReport(report, snapshot.usedSessionAuthFallback);
+      renderReport(report);
+      show('review');
     } catch (err) {
-      renderError(`Audit blocked on this page: ${err.message || 'Unknown error'}`);
+      renderError(say('Unable to inspect this page. Open a public HTTP(S) document.','此页无法检查，请打开公开的网页。'));
+    } finally {
+      rerunBtn.disabled=false;
+      scanSiteBtn.disabled=false;
     }
   }
 
   downloadBtn.addEventListener('click', () => {
-    if (!latestReport) return;
-    const dataUrl = renderScorecardPngDataUrl(latestReport, latestAuthFallback);
+    if (latestReport?.scoreStatus!=='measured') return;
+    const dataUrl = renderScorecardPngDataUrl(latestReport);
     const host = normalizeHost(latestReport.target) || 'page';
     const safeHost = host.replace(/[^a-z0-9.-]/gi, '-');
     const a = document.createElement('a');
@@ -800,16 +810,6 @@ function initPopupUi() {
     a.remove();
   });
 
-  if (businessGoalInput) {
-    businessGoalInput.addEventListener('input', () => {
-      try {
-        localStorage.setItem('obk_goal', businessGoalInput.value);
-      } catch {
-        // Ignore storage restriction
-      }
-    });
-  }
-
   if (langToggleBtn) {
     langToggleBtn.addEventListener('click', () => {
       uiLang = uiLang === 'en' ? 'zh' : 'en';
@@ -819,7 +819,7 @@ function initPopupUi() {
         // Ignore storage restriction
       }
       applyUiLanguage();
-      if (latestReport) renderReport(latestReport, latestAuthFallback);
+      if (latestReport) renderReport(latestReport);
     });
   }
 
@@ -894,6 +894,9 @@ function initPopupUi() {
     const requestedLimit = Math.min(100, Math.max(5, Number(siteLimitSelect?.value) || 10));
     scanSiteBtn.textContent = UI_STRINGS[uiLang].scanningSite;
     scanSiteBtn.disabled = true;
+    rerunBtn.disabled=true;
+    show('site');
+    $('site-hint').classList.add('hidden');
     sitePanelEl.classList.remove('hidden');
     sitePanelEl.textContent = uiLang === 'zh'
       ? `正在读取 sitemap.xml 并并发扫描整站（上限 ${requestedLimit} 页）...`
@@ -906,98 +909,58 @@ function initPopupUi() {
         sitePanelEl.textContent = uiLang === 'zh' ? '请先打开一个 http/https 网站。' : 'Open an http/https website first.';
         return;
       }
-      const injected = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: async () => {
-          const origin = location.origin;
-          const fetchSafe = async (u, ms = 5000) => {
-            const ctrl = new AbortController();
-            const t = setTimeout(() => ctrl.abort(), ms);
-            try {
-              const r = await fetch(u, { credentials: 'omit', signal: ctrl.signal });
-              const text = (await r.text()).slice(0, 1024 * 1024);
-              return { ok: true, status: r.status, url: r.url || u, contentType: r.headers.get('content-type') || '', xRobotsTag: r.headers.get('x-robots-tag') || '', text };
-            } catch {
-              return { ok: false, status: 0, url: u, contentType: '', xRobotsTag: '', text: '' };
-            } finally {
-              clearTimeout(t);
-            }
-          };
-          const [rob, sm, llms, home] = await Promise.all([
-            fetchSafe(`${origin}/robots.txt`, 3000),
-            fetchSafe(`${origin}/sitemap.xml`, 4000),
-            fetchSafe(`${origin}/llms.txt`, 3000),
-            fetchSafe(`${origin}/`, 5000),
-          ]);
-          return { origin, rob, sm, llms, home };
-        },
-      });
-      const base = injected && injected[0] && injected[0].result;
-      if (!base) throw new Error('Unable to read site origin');
-
-      const robotsTxt = base.rob.ok && base.rob.status >= 200 && base.rob.status < 300 ? base.rob.text : '';
-      const robotsTxtStatus = base.rob.ok ? base.rob.status : 0;
-      const hasSitemap = Boolean(base.sm.ok && base.sm.status >= 200 && base.sm.status < 300 && /<(urlset|sitemapindex)\b/i.test(base.sm.text));
-      const hasLlmsTxt = Boolean(base.llms && base.llms.ok && base.llms.status >= 200 && base.llms.status < 300 && base.llms.text.trim().length > 20 && !/<html\b/i.test(base.llms.text));
-      let urls = hasSitemap ? parseSitemapXml(base.sm.text, base.origin).urls : [];
-      const sitemapUrlCount = urls.length;
-      if (base.home.ok && base.home.text) {
-        urls.push(...extractSameOriginLinks(base.home.text, base.origin));
-      }
-      const sampleUrls = selectBalancedUrls(urls, base.origin, requestedLimit);
-      const fetchedPages = [];
-      const batchSize = 5;
-      for (let i = 0; i < sampleUrls.length; i += batchSize) {
-        const chunk = sampleUrls.slice(i, i + batchSize);
-        sitePanelEl.textContent = uiLang === 'zh'
-          ? `正在并发扫描整站页面：${Math.min(i + chunk.length, sampleUrls.length)} / ${sampleUrls.length} 页...`
-          : `Scanning whole site: ${Math.min(i + chunk.length, sampleUrls.length)} / ${sampleUrls.length} pages...`;
-        const batch = await chrome.scripting.executeScript({
+      const origin = new URL(tab.url).origin;
+      const getBatch = async (urls) => {
+        const injected = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          args: [chunk],
-          func: async (targetUrls) => {
-            const fetchOne = async (u) => {
-              const ctrl = new AbortController();
-              const t = setTimeout(() => ctrl.abort(), 5000);
-              try {
-                const r = await fetch(u, { credentials: 'omit', signal: ctrl.signal });
-                const text = (await r.text()).slice(0, 1024 * 1024);
-                return { ok: true, status: r.status, url: r.url || u, contentType: r.headers.get('content-type') || '', xRobotsTag: r.headers.get('x-robots-tag') || '', text };
-              } catch {
-                return { ok: false, status: 0, url: u, contentType: '', xRobotsTag: '', text: '' };
-              } finally {
-                clearTimeout(t);
-              }
-            };
-            return Promise.all(targetUrls.map(fetchOne));
-          },
+          args: [{mode:'batch', origin, urls}],
+          func: collectInPageSnapshot,
         });
-        fetchedPages.push(...((batch && batch[0] && batch[0].result) || []));
+        const results = injected?.[0]?.result;
+        if (!Array.isArray(results) || results.length !== urls.length) throw Error('Incomplete sample. Reopen the audit.');
+        return results;
+      };
+      const [rob, sm, llms, home] = await getBatch(['/robots.txt','/sitemap.xml','/llms.txt','/'].map(p=>origin+p));
+      const robotsTxt = rob.ok ? rob.text : '';
+      const robotsTxtStatus = robotResponseStatus(rob);
+      const hasSitemap = Boolean(sm.ok && /<(urlset|sitemapindex)\b/i.test(sm.text));
+      const hasLlmsTxt = Boolean(llms.ok && llms.text.trim().length>20 && !/<html\b/i.test(llms.text));
+      const parsed = parseSitemapXml(hasSitemap ? sm.text : '', origin);
+      let urls = parsed.urls;
+      if (parsed.isIndex) {
+        const children = await getBatch(urls.slice(0,3));
+        urls = children.flatMap(r => r.ok ? parseSitemapXml(r.text,origin).urls : []);
       }
-      const reports = fetchedPages.map((p) =>
-        evaluateSeoGeoCore({
-          html: p.text,
-          url: p.url,
-          status: p.status,
-          reachable: p.ok,
-          isLocalFile: false,
-          contentType: p.contentType,
-          robotsTxt,
-          robotsTxtStatus,
-          xRobotsTag: p.xRobotsTag,
-        }),
-      );
-      const summary = aggregateSiteAudit(base.origin, reports, { hasSitemap, sitemapUrlCount, hasLlmsTxt });
+      const sitemapUrlCount = urls.length;
+      if (home.ok) urls.push(...extractSameOriginLinks(home.text,origin));
+      const targets = selectBalancedUrls(urls,origin,requestedLimit);
+      const evaluate = p=>evaluateSeoGeoCore({
+        html:p.text, url:p.url, status:p.status, reachable:p.ok, contentType:p.contentType,
+        robotsTxt,robotsTxtStatus, xRobotsTag:p.xRobotsTag,ttfbMs:p.ttfbMs,
+        captureReason:p.captureReason,truncated:p.truncated,
+      });
+      const reports=[evaluate(home)];
+      const remaining = targets.filter(t=>t!==origin+'/');
+      for (let i=0; i<remaining.length; i+=4) {
+        const chunk=remaining.slice(i,i+4);
+        sitePanelEl.textContent = (uiLang === 'zh' ? '正在读取公开页面 ' : 'Checking public pages ')+
+          (reports.length+chunk.length)+' / '+targets.length;
+        reports.push(...(await getBatch(chunk)).map(evaluate));
+      }
+      const summary = aggregateSiteAudit(origin, reports, { hasSitemap, sitemapUrlCount, hasLlmsTxt });
 
       sitePanelEl.textContent = '';
       const head = document.createElement('div');
       head.className = 'site-panel-head';
       head.textContent = uiLang === 'zh'
-        ? `🌐 整站 5 维体检 (${summary.pagesCrawled} 页)：${summary.overallScore}/100 (${summary.grade})`
-        : `🌐 Whole-Site 5D Audit (${summary.pagesCrawled} pages): ${summary.overallScore}/100 (${summary.grade})`;
+        ? `全站抽样 (${summary.pagesCrawled} 页)：${summary.overallScore}/100 (${summary.grade})`
+        : `Whole-Site 5D Audit (${summary.pagesCrawled} pages): ${summary.overallScore}/100 (${summary.grade})`;
+      if (summary.scoreStatus==='partial') head.textContent=say('Incomplete sample. Check coverage.','样本不完整，请核对采样范围。');
+      if (summary.scoreStatus==='unknown') head.textContent=say('No complete page in this sample','此次采样均未取得完整页面');
       sitePanelEl.appendChild(head);
-
-      for (const d of summary.dimensions) {
+      sitePanelEl.append(el('p',coverageNote(summary,uiLang),'coverage-note'));
+      if (summary.scoreStatus==='unknown') return;
+      for (const d of summary.scoreStatus==='partial'?[]:summary.dimensions) {
         const row = document.createElement('div');
         row.className = 'site-dim-row';
         const top = document.createElement('div');
@@ -1025,7 +988,7 @@ function initPopupUi() {
       const copySitePlanBtn = document.createElement('button');
       copySitePlanBtn.type = 'button';
       copySitePlanBtn.className = 'primary-btn growth-btn';
-      const sitePlanLabel = uiLang === 'zh' ? '✨ 整站 AI 增长方案' : '✨ Whole-Site AI Plan';
+      const sitePlanLabel = uiLang === 'zh' ? '整站 AI 增长方案' : 'Whole-Site AI Plan';
       copySitePlanBtn.textContent = sitePlanLabel;
       copySitePlanBtn.addEventListener('click', () => {
         const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
@@ -1067,7 +1030,7 @@ function initPopupUi() {
       const siteFixPromptBtn = document.createElement('button');
       siteFixPromptBtn.type = 'button';
       siteFixPromptBtn.className = 'primary-btn prompt-dl-btn';
-      const siteFixLabel = uiLang === 'zh' ? '📥 下载整站 fix-prompt.txt' : '📥 Download fix-prompt.txt';
+      const siteFixLabel = uiLang === 'zh' ? '下载整站 fix-prompt.txt' : 'Download fix-prompt.txt';
       siteFixPromptBtn.textContent = siteFixLabel;
       siteFixPromptBtn.addEventListener('click', () => {
         const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
@@ -1091,7 +1054,7 @@ function initPopupUi() {
       llmsBtn.className = 'secondary-btn';
       const llmsLabel = hasLlmsTxt
         ? (uiLang === 'zh' ? '✅ 已检测到 /llms.txt · 点击导出新版' : '✅ /llms.txt Found · Export Updated')
-        : (uiLang === 'zh' ? '📄 缺 /llms.txt · 一键生成下载' : '📄 Missing /llms.txt · Generate 1-Click');
+        : (uiLang === 'zh' ? '缺 /llms.txt · 一键生成下载' : 'Missing /llms.txt · Generate 1-Click');
       llmsBtn.textContent = llmsLabel;
       llmsBtn.addEventListener('click', () => {
         const goal = businessGoalInput ? businessGoalInput.value.trim() : '';
@@ -1112,6 +1075,7 @@ function initPopupUi() {
       sitePanelEl.textContent = `Site scan error: ${err.message}`;
     } finally {
       scanSiteBtn.disabled = false;
+      rerunBtn.disabled=false;
       scanSiteBtn.textContent = UI_STRINGS[uiLang].scanSite;
     }
   }

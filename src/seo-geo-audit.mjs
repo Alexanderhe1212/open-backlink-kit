@@ -1,3 +1,5 @@
+import { evidenceNote } from '../chrome-extension/page-evidence.js';
+import { collectInPageSnapshot, robotResponseStatus } from '../chrome-extension/public-capture.js';
 /**
  * Open Backlink Kit v2.0 - Zero-Dependency 12-Point SEO & GEO Page Auditor
  * + Viral Red/Green SVG Scorecard Generator
@@ -80,68 +82,8 @@ function assertWithinWorkspaceIfRequired(resolvedPath, allowedRootDir, label) {
   }
 }
 
-async function fetchTextWithCap(url, { timeoutMs = 10000, maxBytes = 5 * 1024 * 1024 } = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const startedAt = performance.now();
-  try {
-    const res = await fetch(url, {
-      redirect: 'follow',
-      signal: ctrl.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit-Auditor/3.3; +https://buyernova.com/tools)',
-        Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
-      },
-    });
-    const ttfbMs = Math.max(0, Math.round(performance.now() - startedAt));
-    const reader = res.body?.getReader?.();
-    let text = '';
-    if (reader) {
-      const chunks = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > maxBytes) {
-          await reader.cancel();
-          break;
-        }
-        chunks.push(value);
-      }
-      const merged = new Uint8Array(chunks.reduce((acc, c) => acc + c.byteLength, 0));
-      let offset = 0;
-      for (const c of chunks) {
-        merged.set(c, offset);
-        offset += c.byteLength;
-      }
-      text = new TextDecoder('utf-8').decode(merged);
-    } else {
-      text = (await res.text()).slice(0, maxBytes);
-    }
-    return {
-      ok: true,
-      status: res.status,
-      finalUrl: res.url || url,
-      contentType: res.headers.get('content-type') || '',
-      xRobotsTag: res.headers.get('x-robots-tag') || '',
-      ttfbMs,
-      text,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      status: 0,
-      finalUrl: url,
-      contentType: '',
-      xRobotsTag: '',
-      ttfbMs: null,
-      text: '',
-      error: err.message,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
+function fetchTextWithCap(url, opts = {}) {
+  return collectInPageSnapshot({mode:'resource',url,timeoutMs:opts.timeoutMs,maxBytes:opts.maxBytes,fetchImpl:opts.fetchImpl});
 }
 
 /**
@@ -175,6 +117,7 @@ export async function auditTarget(target, opts = {}) {
     if (opts.robotsTxt !== undefined) {
       siblingRobots = opts.robotsTxt;
     } else if (fs.existsSync(robotsCandidate)) {
+      assertWithinWorkspaceIfRequired(robotsCandidate, opts.allowedRootDir, 'Sibling robots.txt');
       siblingRobots = fs.readFileSync(robotsCandidate, 'utf8');
     }
     return evaluateSeoGeoCore({
@@ -190,15 +133,15 @@ export async function auditTarget(target, opts = {}) {
     });
   }
 
-  const pageRes = await fetchTextWithCap(trimmed, { timeoutMs: opts.timeoutMs || 10000 });
+  const pageRes = await fetchTextWithCap(trimmed, { timeoutMs: opts.timeoutMs || 10000, maxBytes:opts.maxBytes, fetchImpl:opts.fetchImpl });
   let robotsTxt = opts.robotsTxt || '';
   let robotsTxtStatus = opts.robotsTxt !== undefined ? 200 : 404;
 
   if (opts.robotsTxt === undefined && pageRes.ok) {
     try {
       const robotsUrl = new URL('/robots.txt', pageRes.finalUrl || trimmed).href;
-      const robRes = await fetchTextWithCap(robotsUrl, { timeoutMs: 3000, maxBytes: 512 * 1024 });
-      robotsTxtStatus = robRes.ok ? robRes.status : 0;
+      const robRes = await fetchTextWithCap(robotsUrl, { timeoutMs: 3000, maxBytes: 512 * 1024, fetchImpl:opts.fetchImpl });
+      robotsTxtStatus = robotResponseStatus(robRes);
       if (robRes.ok && robRes.status >= 200 && robRes.status < 300) {
         robotsTxt = robRes.text;
       }
@@ -213,6 +156,8 @@ export async function auditTarget(target, opts = {}) {
     url: pageRes.finalUrl || trimmed,
     status: pageRes.status,
     reachable: pageRes.ok,
+    captureReason: pageRes.captureReason,
+    truncated: pageRes.truncated,
     isLocalFile: false,
     contentType: pageRes.contentType,
     robotsTxt,
@@ -246,30 +191,31 @@ export function renderScorecardSvg(report) {
   const width = 1080;
   const height = 1350;
   const score = Math.max(0, Math.min(100, Math.round(Number(report?.score) || 0)));
-  const accent = score >= 80 ? '#10B981' : (score >= 55 ? '#F59E0B' : '#EF4444');
-  const accentBg = score >= 80 ? '#064E3B' : (score >= 55 ? '#78350F' : '#7F1D1D');
+  const pending = report.scoreStatus && report.scoreStatus!=='measured';
+  const accent = pending ? '#94A3B8' : score >= 80 ? '#10B981' : (score >= 55 ? '#F59E0B' : '#EF4444');
+  const accentBg = pending ? '#334155' : score >= 80 ? '#064E3B' : (score >= 55 ? '#78350F' : '#7F1D1D');
   const safeTarget = sanitizeUrlForDisplay(report?.displayTarget || report?.target || 'Unknown target');
   const targetDisplay = escapeXml(truncateDisplay(safeTarget, 62));
   const dateDisplay = escapeXml(String(report?.auditedAt || new Date().toISOString()).slice(0, 10));
   const passedCount = Math.max(0, Math.round(Number(report?.passedCount) || 0));
-  const totalChecks = Math.max(1, Math.round(Number(report?.totalChecks) || 12));
+  const totalChecks = Math.max(1, Math.round(Number(report?.totalChecks) || 13));
   const grade = escapeXml(report?.grade || 'C');
 
   const rowsSvg = (report?.checks || []).map((c, idx) => {
     const y = 262 + idx * 76;
     const isPass = Boolean(c.passed);
-    const rowStroke = isPass ? '#14532D' : '#7F1D1D';
-    const rowFill = isPass ? '#0B221A' : '#241014';
-    const badgeFill = isPass ? '#10B981' : '#EF4444';
-    const badgeText = isPass ? 'PASS' : 'FAIL';
+    const rowStroke = c.state==='unknown'?'#64748B':isPass ? '#14532D' : '#7F1D1D';
+    const rowFill = c.state==='unknown'?'#1E293B':isPass ? '#0B221A' : '#241014';
+    const badgeFill = c.state==='unknown'?'#94A3B8':isPass ? '#10B981' : '#EF4444';
+    const badgeText = c.state==='unknown'?'?':isPass?'PASS':'FAIL';
     const numStr = escapeXml(String(Number(c.number) || idx + 1).padStart(2, '0'));
     const labelStr = escapeXml(truncateDisplay(c.label, 42));
     const valueStr = escapeXml(truncateDisplay(c.value, 32));
     const weightVal = Math.max(0, Math.round(Number(c.weight) || 0));
     const tierTag = c.tier === 'blocker' ? '[BLOCKER]' : '[GEO]';
-    const subline = isPass
+    const subline = c.state==='unknown'?'Evidence unavailable. Repeat the public check before editing.': isPass
       ? `${tierTag} Earned +${weightVal} pts (${truncateDisplay(c.standard || 'Official Standard', 48)})`
-      : `${tierTag} ${truncateDisplay(c.fix, 76)}`;
+      : `${tierTag} ${truncateDisplay(c.review?.change || c.fix, 76)}`;
 
     return [
       `  <g transform="translate(48, ${y})">`,
@@ -293,17 +239,17 @@ export function renderScorecardSvg(report) {
     `    <rect x="28" y="26" width="286" height="32" rx="16" fill="#0F172A" stroke="#38BDF8" stroke-width="1.2" />`,
     `    <text x="171" y="47" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="1.2" fill="#38BDF8">SEO &amp; GEO READINESS SCORECARD</text>`,
     `    <text x="28" y="96" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#F8FAFC">${targetDisplay}</text>`,
-    `    <text x="28" y="132" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" fill="#94A3B8">Zero-JS Static HTML + Bing/Copilot Grounding + AI Crawler Check</text>`,
+    `    <text x="28" y="132" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" fill="#94A3B8">HTML, crawler and answer checks · Independent sample</text>`,
     `    <text x="28" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#CBD5E1">Passed ${passedCount}/${totalChecks} checks  |  Audited ${dateDisplay}</text>`,
     `    <rect x="758" y="24" width="202" height="144" rx="18" fill="${accentBg}" stroke="${accent}" stroke-width="2.5" />`,
-    `    <text x="859" y="88" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="900" fill="#FFFFFF">${score}</text>`,
-    `    <text x="859" y="116" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#E2E8F0">OUT OF 100</text>`,
-    `    <text x="859" y="148" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="800" fill="${accent}">GRADE ${grade}</text>`,
+    `    <text x="859" y="88" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="900" fill="#FFFFFF">${pending?'?':score}</text>`,
+    `    <text x="859" y="116" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#E2E8F0">${pending?'UNVERIFIED':'OUT OF 100'}</text>`,
+    `    <text x="859" y="148" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="800" fill="${accent}">${pending?'CHECK DATA':'GRADE '+grade}</text>`,
     `  </g>`,
     rowsSvg,
     `  <g transform="translate(48, 1264)">`,
     `    <line x1="0" y1="0" x2="984" y2="0" stroke="#1E293B" stroke-width="2" />`,
-    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v3.3 · Free tools at buyernova.com/tools</text>`,
+    `    <text x="492" y="36" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Audited with open-backlink-kit v3.4 · Free tools at buyernova.com/tools</text>`,
     `  </g>`,
     `</svg>`,
     '',
@@ -375,23 +321,25 @@ export function writeFixPromptTxt(report, outputPath, opts = {}) {
 }
 
 export function formatAuditReportText(report) {
+  if (report.scoreStatus==='unknown') return report.displayTarget+'\n'+evidenceNote(report);
+
   const displayTarget = report.displayTarget || sanitizeUrlForDisplay(report.target);
   const ttfbText = report.edgeSignals?.ttfb?.measured ? ` | TTFB: ${report.edgeSignals.ttfb.ms}ms` : '';
-  const dualText = Number.isFinite(report.seoHealthScore) && Number.isFinite(report.aiVisibilityScore)
+  const dualText = report.scoreStatus!=='partial' && Number.isFinite(report.seoHealthScore) && Number.isFinite(report.aiVisibilityScore)
     ? `SEO Health: ${report.seoHealthScore}/100 (${report.seoHealthGrade}) | AI Visibility: ${report.aiVisibilityScore}/100 (${report.aiVisibilityGrade})${ttfbText}`
     : '';
   const lines = [
-    `=== SEO & GEO 12-Point Audit: ${displayTarget} ===`,
-    `Score: ${report.score}/100 (Grade ${report.grade}) | Passed: ${report.passedCount}/${report.totalChecks} | Audited: ${String(report.auditedAt).slice(0, 19)}Z`,
+    `=== SEO & GEO 13-Point Audit: ${displayTarget} ===`,
+    report.scoreStatus==='partial'?'Partial. '+evidenceNote(report):`Score: ${report.score}/100 (Grade ${report.grade}) | Passed: ${report.passedCount}/${report.totalChecks} | Audited: ${String(report.auditedAt).slice(0, 19)}Z`,
     ...(dualText ? [dualText] : []),
     '',
   ];
   for (const c of report.checks) {
-    const statusTag = c.passed ? '[PASS]' : '[FAIL]';
+    const statusTag = c.state==='unknown'?'[UNKNOWN]':c.passed?'[PASS]':'[FAIL]';
     const num = String(c.number).padStart(2, '0');
     lines.push(`${statusTag} #${num} ${c.label.padEnd(33)} | ${c.value}`);
     if (!c.passed) {
-      lines.push(`       Fix: ${c.fix}`);
+      lines.push(`       ${c.review?.where} · ${c.review?.limit} · ${c.review?.retest}`);
     }
   }
   if (Array.isArray(report.jobs) && report.jobs.length > 0) {
@@ -400,10 +348,6 @@ export function formatAuditReportText(report) {
       lines.push(`- ${j.id} [${j.severity.toUpperCase()}] ${j.title} (Owner: ${j.owner}, Priority: ${j.priorityScore})`);
     }
   }
-  if (report.failedCount === 0 && (!report.jobs || report.jobs.length === 0)) {
-    lines.push('', 'All SEO & GEO signals passed. Ready for search indexing and AI citations.');
-  } else {
-    lines.push('', `Action required: fix ${report.failedCount} failed signal(s) above, then lock the URL for 90 days.`);
-  }
+  lines.push('',evidenceNote(report));
   return lines.join('\n');
 }

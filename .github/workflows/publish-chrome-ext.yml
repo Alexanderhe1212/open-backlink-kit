@@ -5,6 +5,9 @@ on:
     types: [published]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   publish-chrome:
     runs-on: ubuntu-latest
@@ -23,84 +26,31 @@ jobs:
       - name: Package Chrome Extension zip
         run: |
           cd chrome-extension
-          zip -q -r ../chrome-ext-release.zip manifest.json popup.html popup.css popup.js seo-geo-core.js seo-geo-fixes.js official-standards.js site-audit-core.js icon16.png icon48.png icon128.png
+          zip -q -X ../chrome-ext-release.zip manifest.json popup.html popup.css popup.js public-capture.js page-evidence.js seo-geo-core.js seo-geo-fixes.js official-standards.js site-audit-core.js icon16.png icon48.png icon128.png
 
-      - name: Upload and publish to Chrome Web Store (when OAuth secrets are configured)
-        continue-on-error: true
+
+      - name: Submit Chrome package when configured
         id: chrome_pub
+        continue-on-error: true
         env:
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID || 'cjihiidjikglbemcjnkmfgnmgihmkcfo' }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
-        run: |
-          if [ -z "$CHROME_CLIENT_ID" ] || [ -z "$CHROME_CLIENT_SECRET" ] || [ -z "$CHROME_REFRESH_TOKEN" ]; then
-            echo "Chrome Web Store OAuth secrets not configured yet. Skipping automated upload (zip built cleanly)."
-            exit 0
-          fi
+        run: node release/store-submission.mjs chrome
 
-          ACCESS_TOKEN=$(curl -sS -X POST https://oauth2.googleapis.com/token \
-            -d "client_id=${CHROME_CLIENT_ID}" \
-            -d "client_secret=${CHROME_CLIENT_SECRET}" \
-            -d "refresh_token=${CHROME_REFRESH_TOKEN}" \
-            -d "grant_type=refresh_token" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if(!d.access_token) process.exit(1); console.log(d.access_token);")
-
-          echo "Uploading chrome-ext-release.zip to Chrome Web Store item ${CHROME_EXTENSION_ID}..."
-          UPLOAD_RES=$(curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "x-goog-api-version: 2" \
-            -X PUT -T chrome-ext-release.zip \
-            "https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}")
-          echo "$UPLOAD_RES"
-          echo "$UPLOAD_RES" | node -e "const r = JSON.parse(require('fs').readFileSync(0,'utf8')); if (r.uploadState !== 'SUCCESS') { console.error(r); process.exit(1); }"
-
-          echo "Submitting item ${CHROME_EXTENSION_ID} for Chrome Web Store review..."
-          PUB_RES=$(curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "x-goog-api-version: 2" \
-            -H "Content-Length: 0" -X POST \
-            "https://www.googleapis.com/chromewebstore/v1.1/items/${CHROME_EXTENSION_ID}/publish")
-          echo "$PUB_RES"
-          echo "$PUB_RES" | node -e "const r = JSON.parse(require('fs').readFileSync(0,'utf8')); const ok = Array.isArray(r.status) && r.status.some(s => s === 'OK' || s === 'PUBLISHED_WITH_FRICTION_WARNING'); if (!ok) { console.error('Chrome publish failed:', r); process.exit(1); }"
-
-      - name: Upload and publish to Microsoft Edge Add-ons (when Edge Publish API v1.1 secrets are configured)
+      - name: Submit Edge package when configured
+        id: edge_pub
+        continue-on-error: true
         env:
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
           EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
           EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: node release/store-submission.mjs edge
+
+      - name: Report incomplete submissions
+        if: steps.chrome_pub.outcome == 'failure' || steps.edge_pub.outcome == 'failure'
         run: |
-          if [ -z "$EDGE_PRODUCT_ID" ] || [ -z "$EDGE_CLIENT_ID" ] || [ -z "$EDGE_API_KEY" ]; then
-            echo "Microsoft Edge Publish API secrets not configured yet. Skipping automated Edge upload."
-            exit 0
-          fi
-
-          echo "Uploading chrome-ext-release.zip to Microsoft Edge Add-ons product ${EDGE_PRODUCT_ID}..."
-          OP_ID=$(curl -fsS -D - -o /dev/null -X POST \
-            -H "Authorization: ApiKey ${EDGE_API_KEY}" \
-            -H "X-ClientID: ${EDGE_CLIENT_ID}" \
-            -H "Content-Type: application/zip" \
-            --data-binary @chrome-ext-release.zip \
-            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package" \
-            | awk 'tolower($1)=="location:"{gsub(/\r/,"",$2); print $2}')
-          echo "Edge upload operation ID: ${OP_ID}"
-
-          if [ -n "$OP_ID" ]; then
-            POLL_URL="$OP_ID"
-            case "$OP_ID" in
-              http*) ;;
-              *) POLL_URL="https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package/operations/${OP_ID}" ;;
-            esac
-            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              sleep 5
-              STATUS_JSON=$(curl -sS -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" "$POLL_URL")
-              echo "Poll $i: $STATUS_JSON"
-              STATE=$(echo "$STATUS_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.status || '');")
-              if [ "$STATE" = "Succeeded" ]; then break; fi
-              if [ "$STATE" = "Failed" ]; then echo "Edge package upload failed"; exit 1; fi
-            done
-          fi
-
-          echo "Submitting Edge product ${EDGE_PRODUCT_ID} for certification..."
-          curl -fsS -X POST \
-            -H "Authorization: ApiKey ${EDGE_API_KEY}" \
-            -H "X-ClientID: ${EDGE_CLIENT_ID}" \
-            -H "Content-Type: application/json" \
-            -d '{"notes":"Automated release from GitHub open-backlink-kit. All features run 100% locally with zero login required."}' \
-            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions"
-
+          echo "Review each store receipt before retrying. A partial submission may have succeeded."
+          exit 1

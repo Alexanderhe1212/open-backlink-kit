@@ -16,14 +16,16 @@
  *   backlinks track --brand <slug> --url <url> --status <ready|submitted|published|skipped> [--name "..."] [--dr 80] [--type github] [--target "..."] [--anchor "..."] [--note "..."]
  *   backlinks status [--brand <slug>]
  *   backlinks sync-prs --brand <slug>
- *   backlinks audit-live --brand <slug>
+ *   backlinks audit-live --brand <slug> [--limit 3] [--offline] [--no-save] [--json]
  *   backlinks import-csv --brand <slug> <file.csv> [--min-dr 50]
  *   backlinks card --brand <slug> [--limit 3] [--min-dr 60]
  *   backlinks handoff --brand <slug>
  *   backlinks export-md --brand <slug> [--out <file.md>]
  */
 import { execFileSync } from 'node:child_process';
+import {probeSource, assertTrackerUrls} from '../src/link-evidence.mjs';
 import fs from 'node:fs';
+import {auditTracker, formatEvidence, observationMap, readHistory, summarizeEvidence} from '../src/link-register.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -52,7 +54,6 @@ import {
   writeSiteFixPromptTxt,
   writeSiteGrowthPlan,
 } from '../src/site-audit.mjs';
-import { scanStartTags } from '../chrome-extension/seo-geo-core.js';
 import {
   checkPageLock,
   formatLocksSummaryText,
@@ -90,29 +91,50 @@ function loadBrands() {
   return JSON.parse(fs.readFileSync(p, 'utf8')).brands || {};
 }
 
+const trackerVersions=new Map();
 function trackerPath(brand) {
-  return path.join(STATE_DIR, `tracker-${brand}.json`);
+  if(!/^[a-z0-9_-]+$/i.test(brand)) throw Error('Invalid brand');
+  return path.join(STATE_DIR,'tracker-'+brand+'.json');
 }
 
-function loadTracker(brand) {
-  const p = trackerPath(brand);
-  if (!fs.existsSync(p)) return [];
+function loadTracker(brand,required=false) {
+  const file=trackerPath(brand);
+  let raw=null;
   try {
-    return JSON.parse(fs.readFileSync(p, 'utf8')).records || [];
-  } catch {
-    return [];
+    if (!fs.lstatSync(file).isFile()) throw Error('Expected a regular tracker file.');
+    raw=fs.readFileSync(file,'utf8');
+  } catch(err) {
+    if (err.code!=='ENOENT') throw err;
+    if (required) throw Error('No tracker for this brand. Totals are unknown.');
   }
+  const data=raw===null?{records:[]}:JSON.parse(raw);
+  if (!Array.isArray(data?.records) || (Object.hasOwn(data,'count') && data.count!==data.records.length) || (data.brand && data.brand!==brand) ||
+      data.records.some(r=>!r || typeof r!=='object' || (r.brand && r.brand!==brand))) {
+    throw Error('Invalid tracker or mismatched brand. No writes allowed.');
+  }
+  trackerVersions.set(brand,raw);
+  return data.records;
 }
 
-function saveTracker(brand, records) {
+function saveTracker(brand,records) {
   ensureStateDir();
-  const payload = {
-    brand,
-    updated_at: new Date().toISOString(),
-    count: records.length,
-    records,
-  };
-  fs.writeFileSync(trackerPath(brand), JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  const file=trackerPath(brand);
+  const previous=trackerVersions.get(brand);
+  const lock=file+'.lock';
+  const fd=fs.openSync(lock,'wx',0o600);
+  const temp=file+'.'+process.pid+'.tmp';
+  try {
+    const current=fs.existsSync(file)?fs.readFileSync(file,'utf8'):null;
+    if (previous!==current) throw Error('Tracker changed. Reload before writing.');
+    const payload={...(previous?JSON.parse(previous):{}),brand,updated_at:new Date().toISOString(),count:records.length,records};
+    const text=JSON.stringify(payload,null,2)+'\n';
+    fs.writeFileSync(temp,text,{flag:'wx',mode:0o600});
+    fs.renameSync(temp,file);
+    trackerVersions.set(brand,text);
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(lock,{force:true});
+  }
 }
 
 function loadBrandSources(brand) {
@@ -178,7 +200,7 @@ function cmdBrands() {
     const s = summarizeTracker(tracked, b.rd_milestone_target || 50);
     const customCount = loadBrandSources(slug).length;
     console.log(
-      `  - ${slug.padEnd(16)} | ${b.name} (${b.domain}) | publicPool=${b.use_public_pool !== false} | brandPool=${customCount} | tracked=${s.total} | publishedRD=${s.publishedReferringDomains}/${s.rdTarget}`,
+      `  - ${slug.padEnd(16)} | ${b.name} (${b.domain}) | publicPool=${b.use_public_pool !== false} | brandPool=${customCount} | tracked=${s.total} | trackedPublishedHosts=${s.trackedPublishedHosts}`,
     );
   }
 }
@@ -205,8 +227,10 @@ function cmdFind(flags) {
 
   const results = filterDestinations(destinations, {
     brandProfile,
-    trackedRecords,
-    minDr: flags['min-dr'] !== undefined ? Number(flags['min-dr']) : 50,
+    trackedRecords, brand, auditMap:observationMap(STATE_DIR,brand),
+    reviewOnly:flags['review-only']===true,
+    minVerifiedDr:flags['min-verified-dr']===undefined?undefined:typeof flags['min-verified-dr']==='boolean'?NaN:Number(flags['min-verified-dr']),
+    minDr: flags['min-dr'] !== undefined ? (typeof flags['min-dr']==='boolean' ? NaN : Number(flags['min-dr'])) : (flags['review-only']===true || flags['min-verified-dr']!==undefined ? 0 : 50),
     freeOnly: flags['free-only'] === true || flags['free-only'] === 'true' || flags['free-only'] === undefined,
     dofollowOnly: flags.dofollow === true || flags.dofollow === 'true',
     types: flags.type ? String(flags.type).split(',').map((s) => s.trim()).filter(Boolean) : [],
@@ -221,47 +245,24 @@ function cmdFind(flags) {
     return;
   }
 
-  console.log(`Top ${results.length} backlink targets${brand ? ` for [${brand}]` : ''} (minDR=${flags['min-dr'] ?? 50}, freeOnly=${flags['free-only'] ?? true}):\n`);
-  console.log('| # | DR | Src | Pricing | Link | Type | Name | Submission URL |');
-  console.log('| :-: | :-: | :-: | :--- | :--- | :--- | :--- | :--- |');
-  results.forEach((r, idx) => {
-    const url = r.submission_url || r.website_url || '';
-    console.log(`| ${idx + 1} | ${r.domain_rating || '-'} | ${r._origin || '-'} | ${r.pricing ?? 'free'} | ${r.link_type ?? '-'} | ${r.type ?? '-'} | ${r.name} | ${url} |`);
+  console.log('Candidates only. A rating requires a dated source. “Review” still requires an editor.');
+  console.log('| # | Eligibility | Score | Dated DR | Listed DR | Terms | Observed link | Missing evidence | Source |');
+  console.log('|---|---|---|---|---|---|---|---|---|');
+  results.forEach((r,idx)=>{
+    const item=r._review;
+    console.log('| '+[idx+1,item.decision,item.score,item.rating ?? 'unknown',r.domain_rating ?? 'unknown',
+      r.pricing || 'unknown',r._audit_status || 'unknown',item.reasons.join(', ') || '-',
+      r.submission_url || r.website_url || '-'].join(' | ')+' |');
   });
-}
-
-async function verifyOne(url) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10000);
-  try {
-    let res = await fetch(url, {
-      method: 'HEAD',
-      redirect: 'follow',
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
-    });
-    if (res.status === 405 || res.status === 403) {
-      res = await fetch(url, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: ctrl.signal,
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
-      });
-    }
-    const label = res.status >= 200 && res.status < 300
-      ? 'LIVE'
-      : (res.status === 403 ? 'WAF/BROWSER_ONLY' : (res.status >= 400 ? 'DEAD_OR_ERROR' : 'REDIRECT'));
-    return { url, status: res.status, label, finalUrl: res.url };
-  } catch (err) {
-    return { url, status: 0, label: `ERROR(${err.name})`, finalUrl: url };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 async function cmdVerify(urls) {
   if (!urls.length) throw new Error('Usage: backlinks verify <url1> [url2 ...]');
-  const results = await Promise.all(urls.map(verifyOne));
+  const results=[];
+  for (let i=0;i<urls.length;i+=3) {
+    results.push(...await Promise.all(urls.slice(i,i+3).map(url=>probeSource(url))));
+  }
+  console.log('Anonymous page access only. Use audit-live to check an exact link and destination.');
   for (const r of results) {
     console.log(`[${String(r.status).padStart(3)}] ${r.label.padEnd(16)} | ${r.url}`);
   }
@@ -274,6 +275,7 @@ function cmdTrack(flags) {
   }
   const brands = loadBrands();
   if (!brands[brand]) throw new Error(`Unknown brand "${brand}". Available: ${Object.keys(brands).join(', ')}`);
+  assertTrackerUrls(brand,brands,url,target);
   const validStatuses = new Set(['ready', 'submitted', 'published', 'skipped']);
   if (!validStatuses.has(status)) throw new Error(`Invalid status "${status}". Use: ready, submitted, published, skipped`);
   const records = loadTracker(brand);
@@ -297,12 +299,13 @@ function cmdStatus(flags) {
   const targetBrands = brand ? [brand] : Object.keys(brands);
   for (const slug of targetBrands) {
     if (!brands[slug]) throw new Error(`Unknown brand "${slug}"`);
-    const records = loadTracker(slug);
+    const records = loadTracker(slug,true);
     const s = summarizeTracker(records, brands[slug].rd_milestone_target || 50);
-    const pct = Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100));
+    const verified=summarizeEvidence(slug,records,readHistory(STATE_DIR,slug));
+    const pct = Math.min(100, Math.round((verified.domains / s.rdTarget) * 100));
     const anchorAudit = auditAnchorProfile(records, brands[slug].name);
     console.log(
-      `[${slug}] total=${s.total} | published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | DR60+=${s.dr60Plus} | ReferringDomains=${s.publishedReferringDomains}/${s.rdTarget} (${pct}%) | anchorGuard=${anchorAudit.ok ? 'OK' : 'WARN'}`,
+      `[${slug}] total=${s.total} | published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | ListedDR60+=${s.dr60Plus} | DirectLinks=${verified.direct} | ApproxVerifiedDomains=${verified.domains}/${s.rdTarget} (${pct}%) | anchorGuard=${anchorAudit.ok ? 'OK' : 'WARN'}`,
     );
     for (const w of anchorAudit.warnings) console.log(`  [ANCHOR WARN] ${w}`);
   }
@@ -345,47 +348,15 @@ function cmdSyncPrs(flags) {
 }
 
 async function cmdAuditLive(flags) {
-  const brand = flags.brand;
-  const brands = loadBrands();
-  if (!brand || !brands[brand]) throw new Error('Usage: backlinks audit-live --brand <slug>');
-  const domain = brands[brand].domain.toLowerCase();
-  const records = loadTracker(brand).filter((r) => r.status === 'published');
-  if (!records.length) {
-    console.log(`[audit-live] No published backlinks tracked for [${brand}] yet.`);
-    return;
+  const brand=flags.brand, profile=loadBrands()[brand];
+  if (!brand || !profile?.domain) throw Error('Usage: backlinks audit-live --brand <slug> [--limit 3] [--offline] [--json]');
+  const summary=await auditTracker(STATE_DIR,brand,profile.domain,loadTracker(brand,true),flags);
+  if (flags.json) return console.log(JSON.stringify(summary,null,2));
+  console.log('['+brand+'] checked '+summary.checked+' this run | '+formatEvidence(summary));
+  for (const item of summary.items) {
+    const url=item.latest?.source_url || item.key.slice(0,12);
+    console.log(item.current+' | '+url+' | 7/30/90d '+Object.values(item.retention).join('/'));
   }
-  console.log(`Auditing ${records.length} published backlinks for [${brand}] (expecting "${domain}"):`);
-  let okCount = 0;
-  for (const r of records) {
-    const ghMatch = String(r.url).match(/^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
-    const checkUrl = ghMatch ? `https://github.com/${ghMatch[1]}` : r.url;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
-    try {
-      const res = await fetch(checkUrl, {
-        redirect: 'follow',
-        signal: ctrl.signal,
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpenBacklinkKit/1.0)' },
-      });
-      const html = await res.text();
-      const hasAnchorHref = scanStartTags(html, 'a').some((t) => {
-        const href = String(t.attrs.href || '').toLowerCase();
-        return href.includes(domain);
-      });
-      const hasMention = html.toLowerCase().includes(domain);
-      if (res.ok && hasAnchorHref) {
-        okCount++;
-        console.log(`  [PASS] HTTP ${res.status} + anchor_href_present | ${checkUrl}`);
-      } else {
-        console.log(`  [WARN] HTTP ${res.status} | anchor_href=${hasAnchorHref} | text_mention=${hasMention} | ${checkUrl}`);
-      }
-    } catch (err) {
-      console.log(`  [FAIL] ${err.name} | ${checkUrl}`);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  console.log(`[OK] audit-live [${brand}]: ${okCount}/${records.length} verified live with domain mention.`);
 }
 
 function cmdImportCsv(flags, positional) {
@@ -422,20 +393,23 @@ function cmdCard(flags) {
   const tracked = loadTracker(brand);
   const picks = filterDestinations(destinations, {
     brandProfile: b,
-    trackedRecords: tracked,
-    minDr: flags['min-dr'] !== undefined ? Number(flags['min-dr']) : 60,
+    trackedRecords:tracked,brand,reviewOnly:true,auditMap:observationMap(STATE_DIR,brand),
+    minDr: flags['min-dr'] !== undefined ? (typeof flags['min-dr']==='boolean' ? NaN : Number(flags['min-dr'])) : 0,
+    minVerifiedDr: flags['min-verified-dr']===undefined ? undefined :
+      typeof flags['min-verified-dr']==='boolean'?NaN:Number(flags['min-verified-dr']),
     freeOnly: true,
-    types: flags.type ? String(flags.type).split(',') : ['directory', 'product-launch-site', 'showcase'],
+    types: flags.type ? String(flags.type).split(',') : [],
     limit: flags.limit ? Number(flags.limit) : 3,
   });
-  console.log(`=== 1-Minute Human Submission Cards for ${b.name} (${b.url}) ===\n`);
+  console.log(`=== Evidence for manual review for ${b.name} (${b.url}) ===\n`);
   console.log(`Tagline:     ${b.tagline || b.name}`);
   console.log(`Short Desc:  ${b.short_description || ''}`);
   console.log(`Full Desc:   ${b.full_description || ''}\n`);
+  if (!picks.length) console.log('No reviewed candidates. Use find to inspect missing evidence.');
   picks.forEach((p, idx) => {
-    console.log(`${idx + 1}. **${p.name}** (DR ${p.domain_rating || '-'}, ${p.pricing || 'free'}, ${p.link_type || 'unknown'})`);
-    console.log(`   - Submit URL:  ${p.submission_url || p.website_url}`);
-    console.log(`   - Target Link: ${p.recommended_target || b.priority_landing_urls?.[0] || b.url}`);
+    console.log(`${idx + 1}. **${p.name}** (DR ${p._review.rating ?? 'unknown'}, ${p.pricing || 'unknown'}, ${p._audit_status || 'link unverified'})`);
+    console.log(`   - Source to verify:  ${p.submission_url || p.website_url}`);
+    console.log(`   - Target Link: ${p.target_url || p.recommended_target || 'unknown'}`);
     if (p.description) console.log(`   - Notes:       ${p.description}`);
   });
 }
@@ -445,7 +419,7 @@ function cmdHandoff(flags) {
   const brands = loadBrands();
   if (!brand || !brands[brand]) throw new Error('Usage: backlinks handoff --brand <slug>');
   const b = brands[brand];
-  const records = loadTracker(brand);
+  const records = loadTracker(brand,true);
   const s = summarizeTracker(records, b.rd_milestone_target || 50);
   const published = records.filter((r) => r.status === 'published');
   const openPrs = records.filter((r) => r.status === 'submitted' && /github\.com\/.+\/pull\/\d+/i.test(r.url || ''));
@@ -454,12 +428,12 @@ function cmdHandoff(flags) {
   console.log(`# Backlink & GEO Handoff - ${b.name} (${b.domain})`);
   console.log(`- **Snapshot Date**: ${new Date().toISOString().slice(0, 10)}`);
   console.log(`- **28-Day Review Due**: ${checkDate} (GSC Impressions/Clicks + AI citation re-check)`);
-  console.log(`- **Referring Domains Milestone**: ${s.publishedReferringDomains}/${s.rdTarget} (${Math.min(100, Math.round((s.publishedReferringDomains / s.rdTarget) * 100))}%)`);
-  console.log(`- **Funnel**: published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | DR60+=${s.dr60Plus}\n`);
+  console.log('- '+formatEvidence(summarizeEvidence(brand,records,readHistory(STATE_DIR,brand))));
+  console.log(`- **Funnel**: published=${s.byStatus.published} | submitted=${s.byStatus.submitted} | ready=${s.byStatus.ready} | skipped=${s.byStatus.skipped} | ListedDR60+=${s.dr60Plus}\n`);
 
-  console.log(`## Verified Published Links (${published.length})`);
+  console.log(`## Publication claims, check the observation register (${published.length})`);
   if (!published.length) console.log('- (none yet)');
-  for (const r of published) console.log(`- [DR ${r.domain_rating || '-'}] ${r.name}: ${r.url}`);
+  for (const r of published) console.log(`- [Listed DR ${r.domain_rating || '-'}] ${r.name}: ${r.url}`);
 
   console.log(`\n## Open GitHub PRs to Monitor (${openPrs.length})`);
   if (!openPrs.length) console.log('- (none)');
@@ -488,7 +462,7 @@ function cmdExportMd(flags) {
   if (!brand || !brands[brand]) {
     throw new Error(`Usage: backlinks export-md --brand <slug> [--out <file.md>] (available: ${Object.keys(brands).join(', ')})`);
   }
-  const records = loadTracker(brand);
+  const records = loadTracker(brand,true);
   const md = formatTrackerMarkdown(records, brands[brand], { brandSlug: brand });
   if (flags.out) {
     const outPath = path.resolve(String(flags.out));
@@ -639,7 +613,7 @@ function cmdDecideLock(flags, positional) {
     const reason = typeof flags.reason === 'string' ? flags.reason : '90-day editorial observation cooldown';
     const outcome = withLocksTransaction(STATE_DIR, (existing) => {
       const status = checkPageLock(existing, url);
-      if (status.locked && !flags.force) {
+      if (status.locked && flags.force !== true) {
         return { nextLocks: null, result: { mode: 'held', status } };
       }
       const reg = registerPageLock(existing, { url, days, reason, force: flags.force === true });
@@ -672,20 +646,9 @@ function cmdDecideLock(flags, positional) {
 
   const existing = loadPageLocks(STATE_DIR);
   const status = checkPageLock(existing, url);
-  if (status.locked && !flags.force) {
-    if (flags.json) {
-      console.log(JSON.stringify({ decision: 'HOLD_EDITS', ...status }, null, 2));
-    } else {
-      console.log(`[DECISION: HOLD_EDITS] ${status.recommendation}`);
-    }
-    return;
-  }
-
-  if (flags.json) {
-    console.log(JSON.stringify({ decision: 'SAFE_TO_EDIT', ...status }, null, 2));
-  } else {
-    console.log(`[DECISION: SAFE_TO_EDIT] ${status.recommendation}`);
-  }
+  const decision = status.status === 'UNAVAILABLE' ? 'CHECK_LEDGER' : status.locked ? 'HOLD_EDITS' : 'REVIEW_EDITS';
+  if (flags.json) console.log(JSON.stringify({decision, ...status}, null, 2));
+  else console.log('[DECISION: ' + decision + '] ' + status.recommendation);
 }
 
 function cmdLocks(flags) {
