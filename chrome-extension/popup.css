@@ -701,7 +701,9 @@ button:disabled{opacity:.56;cursor:default}
 .footer{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;font-size:11.5px}
 .footer-link{color:#98cee9}
 .context-input::placeholder{color:#a4b6cb}
-@media (max-width:500px){
+/* Chrome computes the initial toolbar bubble at a tiny viewport. Keep the
+   fixed preferred width during that pass, then adapt to a narrow panel. */
+@media (min-width:320px) and (max-width:500px){
   body{width:100%}.brand-row{gap:8px}.app{padding:10px}.proof-item .proof-link{text-align:center}
   .hero-card{padding:10px}.score-box{min-width:60px}.context-bar,.toolbar{min-width:0}
   .view-switch button{font-size:11px}.check-title-wrap{flex-basis:auto}

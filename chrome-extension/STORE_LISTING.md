@@ -29,3 +29,11 @@ Save a comparison on this device if you want to repeat the checks after an updat
 4. The existing workflow reads Chrome OAuth settings and optionally `CHROME_PUBLISHER_ID` for API v2. A failed v2 call stops that submission. There is no automatic retry through another API. Review the [Chrome migration guide](https://developer.chrome.com/docs/webstore/api/migration) for legacy accounts. Use the [upload](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/media/upload), [status](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus) and [publication](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/publish) references when configuring a publisher.
 5. For Edge, follow the [official submission API reference](https://learn.microsoft.com/en-us/microsoft-edge/extensions/update/api/addons-api-reference). Package upload and submission creation have different operation IDs. A missing receipt or timeout requires inspection before retrying.
 6. Read the outcome for each store. A skipped store has no submission. A pending review is a receipt. Confirm the live version independently on the public listing before announcing availability.
+
+### Toolbar sizing and upgrade checks
+
+Use a clean Chrome for Testing profile and unpack the candidate archive. Open a public test page and invoke the toolbar action on the active tab. Check the popup itself. A regular tab with a preselected viewport misses Chrome's initial sizing pass.
+
+- At normal zoom with enough screen space, the initial popup should be 504 CSS pixels wide. Check that all five views are accessible without horizontal scrolling. Test 320, 360 and 430 pixel panels separately.
+- Use synthetic old history and goal entries for upgrade testing. The new comparison starts empty. Save, replace and undo a comparison, then ensure a concurrent change is preserved.
+- Verify all four exports with non-sensitive data. A blocked response must show unknown results, disable the score image and leave the previous comparison intact.

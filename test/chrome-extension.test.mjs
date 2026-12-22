@@ -38,6 +38,17 @@ test('Chrome extension manifest.json is valid Manifest V3 with least-privilege p
   }
 });
 
+test('The initial toolbar measurement has a fixed width before responsive rules apply', () => {
+  const css = fs.readFileSync(path.join(EXT_DIR, 'popup.css'), 'utf8');
+  // A max-width-only breakpoint also runs when Chrome sizes the popup at 0px.
+  // This makes its first width the intrinsic width of the shortest header row.
+  assert.match(css, /body\s*\{[^}]*\bwidth:\s*504px\b/);
+  const adaptiveBody = [...css.matchAll(/@media\s*([^{]+)\{\s*body\s*\{[^}]*\bwidth:\s*100%/g)];
+  assert.equal(adaptiveBody.length, 1);
+  assert.match(adaptiveBody[0][1], /\(min-width:\s*320px\)/);
+  assert.match(adaptiveBody[0][1], /\(max-width:\s*500px\)/);
+});
+
 test('Chrome extension popup.html complies with MV3 CSP and links to buyernova.com/tools?utm_source=chrome_ext', () => {
   const popupHtml = fs.readFileSync(path.join(EXT_DIR, 'popup.html'), 'utf8');
   const popupCss = fs.readFileSync(path.join(EXT_DIR, 'popup.css'), 'utf8');
